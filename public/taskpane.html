@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kimi in Word</title>
+  <!-- Office.js -->
+  <script src="https://appsforoffice.microsoft.com/lib/1.1/hosted/office.js"></script>
+  <!-- Custom CSS -->
+  <link rel="stylesheet" href="taskpane.css">
+  <!-- Helpers -->
+  <script src="diff.js"></script>
+  <script src="markdown.js"></script>
+</head>
+<body>
+  <div id="app" class="app-container">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="logo-wrap">
+          <svg class="kimi-icon" viewBox="0 0 32 32" width="22" height="22" fill="none">
+            <rect width="32" height="32" rx="8" fill="#10a37f"/>
+            <path d="M9 16.5C9 12.3579 12.3579 9 16.5 9C20.6421 9 24 12.3579 24 16.5C24 20.6421 20.6421 24 16.5 24H9V16.5Z" fill="white"/>
+            <circle cx="16.5" cy="16.5" r="3.5" fill="#10a37f"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="title">Kimi in Word</span>
+          <span class="badge-tag">AI 助手</span>
+        </div>
+      </div>
+      <div class="header-status">
+        <span id="selectionBadge" class="status-badge ready">
+          <span class="dot"></span>
+          <span class="badge-text">就绪</span>
+        </span>
+      </div>
+    </header>
+
+    <!-- Navigation Tabs -->
+    <nav class="nav-tabs">
+      <button class="nav-tab active" data-tab="tab-selection">
+        <span class="tab-icon">✍️</span>
+        <span class="tab-title">划词精炼</span>
+      </button>
+      <button class="nav-tab" data-tab="tab-document">
+        <span class="tab-icon">📑</span>
+        <span class="tab-title">全文处理</span>
+      </button>
+      <button class="nav-tab" data-tab="tab-chat">
+        <span class="tab-icon">💬</span>
+        <span class="tab-title">智能对话</span>
+      </button>
+      <button class="nav-tab" data-tab="tab-settings">
+        <span class="tab-icon">⚙️</span>
+        <span class="tab-title">设置</span>
+      </button>
+    </nav>
+
+    <!-- Main Content Panels -->
+    <main class="app-main">
+      <!-- Panel 1: 划词精炼 -->
+      <section id="tab-selection" class="tab-panel active">
+        <!-- 选中文本卡片 -->
+        <div class="card selection-box">
+          <div class="card-header">
+            <span class="card-label">📝 Word 当前选中内容</span>
+            <div class="card-tools">
+              <span id="selectionCharCount" class="char-count">0 字</span>
+              <button id="btnRefreshSelection" class="btn-icon" title="从文档重新抓取选区">🔄</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <textarea id="selectionText" placeholder="在 Word 文档中选中任意文字，这里将自动捕获；也可直接在此粘贴输入..." rows="4"></textarea>
+          </div>
+        </div>
+
+        <!-- 快捷动作网格 -->
+        <div class="actions-section">
+          <div class="section-title">⚡ 智能重构与精炼</div>
+          <div class="actions-grid">
+            <button class="action-btn" data-action="polish">
+              <span class="act-icon">💎</span>
+              <span class="act-name">智能润色</span>
+              <span class="act-desc">优化文笔与通顺度</span>
+            </button>
+            <button class="action-btn" data-action="humanize">
+              <span class="act-icon">👤</span>
+              <span class="act-name">去 AI 味</span>
+              <span class="act-desc">消除套话，自然流畅</span>
+            </button>
+            <button class="action-btn" data-action="expand">
+              <span class="act-icon">📈</span>
+              <span class="act-name">深度扩写</span>
+              <span class="act-desc">展开论证与细节</span>
+            </button>
+            <button class="action-btn" data-action="shorten">
+              <span class="act-icon">📉</span>
+              <span class="act-name">精简浓缩</span>
+              <span class="act-desc">提炼要点，压缩篇幅</span>
+            </button>
+            <button class="action-btn" data-action="proofread">
+              <span class="act-icon">🔍</span>
+              <span class="act-name">语法纠错</span>
+              <span class="act-desc">查找错别字与语病</span>
+            </button>
+            <button class="action-btn" data-action="translate">
+              <span class="act-icon">🌐</span>
+              <span class="act-name">地道翻译</span>
+              <span class="act-desc">中英双向信达雅</span>
+            </button>
+          </div>
+
+          <!-- 语气选择栏 -->
+          <div class="tone-bar">
+            <span class="tone-label">🎭 语气风格:</span>
+            <select id="toneSelect" class="select-sm">
+              <option value="keep">保持原风格</option>
+              <option value="business">💼 商务正式</option>
+              <option value="academic">🎓 学术规范</option>
+              <option value="executive">👔 高管汇报</option>
+              <option value="official">🏛️ 机关公文</option>
+              <option value="casual">☕ 亲切通俗</option>
+              <option value="persuasive">🔥 极具说服力</option>
+            </select>
+          </div>
+
+          <!-- 自定义指令 -->
+          <div class="custom-prompt-wrap">
+            <input type="text" id="customPromptInput" placeholder="💡 或输入自定义指令（例如：改成 3 点要点汇报）..." />
+            <button id="btnRunCustomPrompt" class="btn-primary-sm">执行</button>
+          </div>
+        </div>
+
+        <!-- 处理中 Loading -->
+        <div id="selectionLoading" class="loading-state" style="display:none;">
+          <div class="spinner"></div>
+          <span class="loading-text">Kimi 正在深度思考与改写中...</span>
+        </div>
+
+        <!-- 改写结果展示卡片 -->
+        <div id="selectionResultCard" class="card result-card" style="display:none;">
+          <div class="card-header">
+            <div class="mode-toggles">
+              <button id="btnViewResult" class="toggle-btn active">✨ 结果</button>
+              <button id="btnViewDiff" class="toggle-btn">🔍 Diff 对比</button>
+            </div>
+            <div class="card-tools">
+              <button id="btnCopyResult" class="btn-text-sm">📋 复制</button>
+              <button id="btnRegenerate" class="btn-text-sm">🔁 重新生成</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div id="resultRenderView" class="result-content markdown-body"></div>
+            <div id="resultDiffView" class="result-content diff-body" style="display:none;"></div>
+          </div>
+          <!-- 底部吸底操作栏 -->
+          <div class="card-footer">
+            <button id="btnReplaceSelection" class="btn-action btn-replace">
+              <span class="icon">🔄</span> 替换 Word 选中文字
+            </button>
+            <button id="btnInsertAfterSelection" class="btn-action btn-insert-after">
+              <span class="icon">⬇️</span> 在下方插入
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Panel 2: 全文处理 -->
+      <section id="tab-document" class="tab-panel">
+        <!-- 文档信息卡片 -->
+        <div class="card doc-info-card">
+          <div class="card-header">
+            <span class="card-label">📑 当前 Word 文档概览</span>
+            <button id="btnFetchDocFull" class="btn-text-sm">🔄 重新抓取全文</button>
+          </div>
+          <div class="doc-stats">
+            <div class="stat-item">
+              <span class="stat-num" id="docTotalChars">--</span>
+              <span class="stat-desc">总字数</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-num" id="docTotalParas">--</span>
+              <span class="stat-desc">段落数</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-num" id="docContextStatus">未加载</span>
+              <span class="stat-desc">长文本就绪</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 全文功能按钮 -->
+        <div class="doc-actions-section">
+          <div class="section-title">📊 全文分析与长文工具</div>
+          <div class="doc-action-list">
+            <button class="doc-tool-btn" data-doc-action="summary">
+              <span class="tool-icon">📌</span>
+              <div class="tool-info">
+                <span class="tool-name">生成执行摘要 (Executive Summary)</span>
+                <span class="tool-desc">一键提取核心要点、关键结论与行动项</span>
+              </div>
+            </button>
+            <button class="doc-tool-btn" data-doc-action="outline">
+              <span class="tool-icon">🗂️</span>
+              <div class="tool-info">
+                <span class="tool-name">梳理结构大纲与逻辑脉络</span>
+                <span class="tool-desc">提取章节层级、审视各段承接关系</span>
+              </div>
+            </button>
+            <button class="doc-tool-btn" data-doc-action="proofread-full">
+              <span class="tool-icon">🩺</span>
+              <div class="tool-info">
+                <span class="tool-name">全文深度校对与纠错报告</span>
+                <span class="tool-desc">排查错别字、标点误用与逻辑语病</span>
+              </div>
+            </button>
+            <button class="doc-tool-btn" data-doc-action="improve-structure">
+              <span class="tool-icon">💡</span>
+              <div class="tool-info">
+                <span class="tool-name">文档结构与表达优化建议</span>
+                <span class="tool-desc">从可读性、论证深度提供修改建议</span>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <!-- 长文问答 -->
+        <div class="doc-qa-section">
+          <div class="section-title">❓ 基于全文智能问答</div>
+          <div class="qa-input-wrap">
+            <textarea id="docQaInput" placeholder="输入关于本文档的问题（例如：合同中的违约责任如何界定？本文的核心论点是什么？）" rows="2"></textarea>
+            <button id="btnRunDocQa" class="btn-primary">提问 Kimi</button>
+          </div>
+        </div>
+
+        <!-- 全文处理中 -->
+        <div id="docLoading" class="loading-state" style="display:none;">
+          <div class="spinner"></div>
+          <span class="loading-text">Kimi 正在深度研读全文并生成分析报告...</span>
+        </div>
+
+        <!-- 全文结果卡片 -->
+        <div id="docResultCard" class="card result-card" style="display:none;">
+          <div class="card-header">
+            <span id="docResultTitle" class="card-label">📊 分析报告</span>
+            <div class="card-tools">
+              <button id="btnCopyDocResult" class="btn-text-sm">📋 复制</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div id="docResultContent" class="result-content markdown-body"></div>
+          </div>
+          <div class="card-footer wrap-buttons">
+            <button id="btnInsertDocStart" class="btn-action btn-secondary-act">
+              <span>➕ 插入到文档开头 (如前言/摘要)</span>
+            </button>
+            <button id="btnInsertDocEnd" class="btn-action btn-primary-act">
+              <span>➕ 追加到文档末尾 (如结语/报告)</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Panel 3: 智能对话 -->
+      <section id="tab-chat" class="tab-panel">
+        <!-- 顶部上下文指示与快捷模板 -->
+        <div class="chat-header-bar">
+          <div class="context-toggles">
+            <label class="checkbox-label">
+              <input type="checkbox" id="chatIncludeSelection" checked>
+              <span>附带当前选中文字</span>
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="chatIncludeFullDoc">
+              <span>附带全文背景</span>
+            </label>
+          </div>
+          <button id="btnClearChat" class="btn-text-sm text-danger" title="清空对话">🗑️ 清空</button>
+        </div>
+
+        <!-- 常用创作模板气泡 -->
+        <div class="prompt-chips">
+          <button class="chip" data-prompt="请帮我把这段内容起草为一份正式的商务合作公函">📜 商务公函</button>
+          <button class="chip" data-prompt="根据这段内容，生成一份本周工作周报与下周计划">📝 工作周报</button>
+          <button class="chip" data-prompt="请草拟一份规范的保密协议(NDA)关键条款">🤝 保密协议</button>
+          <button class="chip" data-prompt="请将这段内容改写为一篇吸引人的产品发布新闻通稿">📢 新闻通稿</button>
+          <button class="chip" data-prompt="请为这个主题设计一份清晰的演讲大纲与讲稿要点">🎤 演讲大纲</button>
+        </div>
+
+        <!-- 消息列表 -->
+        <div id="chatMessages" class="chat-messages">
+          <div class="chat-msg assistant welcome">
+            <div class="msg-avatar">K</div>
+            <div class="msg-bubble">
+              <p>你好！我是 <strong>Kimi in Word</strong>。我可以帮你：</p>
+              <ul>
+                <li><strong>划词精炼</strong>：选中文本一键润色、扩写、去 AI 味、地道翻译；</li>
+                <li><strong>全文处理</strong>：提取大纲、生成执行摘要、全面校对排查；</li>
+                <li><strong>协同起草</strong>：直接在下方对话，生成内容一键格式化插入 Word！</li>
+              </ul>
+              <p class="tip-text">💡 选中文档任意段落，点击上方功能即可快速体验。</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 聊天输入框 -->
+        <div class="chat-input-container">
+          <textarea id="chatInput" placeholder="输入你想让 Kimi 创作或解答的问题... (Enter 发送，Shift+Enter 换行)" rows="2"></textarea>
+          <div class="chat-input-tools">
+            <button id="btnSendChat" class="btn-send" title="发送">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Panel 4: 设置 -->
+      <section id="tab-settings" class="tab-panel">
+        <div class="card settings-card">
+          <div class="card-header">
+            <span class="card-label">⚙️ Kimi API 模型与连接设置</span>
+          </div>
+          <div class="card-body form-body">
+            <!-- API Key -->
+            <div class="form-group">
+              <label for="settingApiKey">Kimi API Key <span class="required">*</span></label>
+              <div class="input-with-btn">
+                <input type="password" id="settingApiKey" placeholder="sk-..." autocomplete="off">
+                <button id="btnToggleApiKey" class="btn-icon" type="button" title="显示/隐藏">👁️</button>
+              </div>
+              <p class="form-hint">
+                可在 <a href="https://platform.moonshot.cn/console/api-keys" target="_blank">Moonshot 开放平台</a> 获取，或使用 Kimi Code 订阅 Key（保存在本地浏览器）。
+              </p>
+            </div>
+
+            <!-- Base URL -->
+            <div class="form-group">
+              <label for="settingBaseUrl">接口地址 (Base URL)</label>
+              <input type="text" id="settingBaseUrl" value="https://api.moonshot.cn/v1" placeholder="https://api.moonshot.cn/v1">
+              <div class="quick-endpoints">
+                <button type="button" class="btn-chip" id="btnSetMoonshot">官方默认 (moonshot.cn)</button>
+                <button type="button" class="btn-chip" id="btnSetKimiCoding">Kimi Coding (kimi.com/coding)</button>
+              </div>
+            </div>
+
+            <!-- Model -->
+            <div class="form-group">
+              <div class="slider-label">
+                <label for="settingModel">模型 (Model)</label>
+                <button type="button" class="btn-text-sm" id="btnFetchModels" style="color:var(--primary); font-weight:600;">🔄 自动获取模型</button>
+              </div>
+              <select id="settingModel" class="select-full">
+                <option value="kimi-for-coding">kimi-for-coding (Kimi Code 专线)</option>
+                <option value="kimi-k2-0905-preview">kimi-k2-0905-preview (最新旗舰)</option>
+                <option value="moonshot-v1-8k">moonshot-v1-8k (8K)</option>
+                <option value="moonshot-v1-32k">moonshot-v1-32k (32K)</option>
+                <option value="moonshot-v1-128k">moonshot-v1-128k (128K 超长文档)</option>
+                <option value="custom">自定义模型名称...</option>
+              </select>
+              <input type="text" id="settingCustomModel" placeholder="输入自定义模型名" style="display:none; margin-top:6px;">
+            </div>
+
+            <!-- Temperature -->
+            <div class="form-group">
+              <div class="slider-label">
+                <label for="settingTemp">生成发散度 (Temperature)</label>
+                <span id="tempValue">0.3</span>
+              </div>
+              <input type="range" id="settingTemp" min="0" max="1" step="0.05" value="0.3">
+              <div class="slider-ticks">
+                <span>0.0 严谨准确</span>
+                <span>0.5 均衡</span>
+                <span>1.0 创意发散</span>
+              </div>
+            </div>
+
+            <!-- System Prompt -->
+            <div class="form-group">
+              <label for="settingSystemPrompt">全局 System Prompt (可选)</label>
+              <textarea id="settingSystemPrompt" rows="3" placeholder="你是一位世界顶级的中文文字写作大师和专业编辑..."></textarea>
+            </div>
+
+            <!-- 操作按钮 -->
+            <div class="form-actions">
+              <button id="btnTestConnection" class="btn-secondary">⚡ 测试连接</button>
+              <button id="btnSaveSettings" class="btn-primary">💾 保存设置</button>
+            </div>
+            <div id="settingsMsg" class="form-status" style="display:none;"></div>
+          </div>
+        </div>
+
+        <div class="card info-card">
+          <div class="card-header">
+            <span class="card-label">💡 使用提示</span>
+          </div>
+          <div class="card-body">
+            <ul class="help-list">
+              <li><strong>安全与隐私</strong>：API Key 仅保存在当前浏览器的 localStorage 中，所有请求直接或通过您自己的代理发送。</li>
+              <li><strong>Word 兼容性</strong>：支持 Office 365, Word 2016+, Word for Mac, Word on the Web。</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Main Logic JS -->
+  <script src="taskpane.js"></script>
+</body>
+</html>
