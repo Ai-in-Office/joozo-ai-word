@@ -10,11 +10,11 @@
 
 | 服务项 | 访问地址 |
 | :--- | :--- |
-| **任务窗格主服务 (Web UI)** | [https://kimi-in-word.vercel.app](https://kimi-in-word.vercel.app) |
-| **任务窗格直达页** | [https://kimi-in-word.vercel.app/taskpane.html](https://kimi-in-word.vercel.app/taskpane.html) |
-| **生产环境 Manifest 清单** | [https://kimi-in-word.vercel.app/manifest.xml](https://kimi-in-word.vercel.app/manifest.xml) |
-| **AI 聊天与流式生成 API** | `https://kimi-in-word.vercel.app/api/chat` |
-| **动态模型列表 API** | `https://kimi-in-word.vercel.app/api/models` |
+| **任务窗格主服务 (Web UI)** | [https://joozo-ai-word.vercel.app](https://joozo-ai-word.vercel.app) |
+| **任务窗格直达页** | [https://joozo-ai-word.vercel.app/taskpane.html](https://joozo-ai-word.vercel.app/taskpane.html) |
+| **生产环境 Manifest 清单** | [https://joozo-ai-word.vercel.app/manifest.xml](https://joozo-ai-word.vercel.app/manifest.xml) |
+| **AI 聊天与流式生成 API** | `https://joozo-ai-word.vercel.app/api/chat` |
+| **动态模型列表 API** | `https://joozo-ai-word.vercel.app/api/models` |
 | **本地项目根目录** | `/Users/joozo/VibeCoding/Ai in Office/Kimi in Word` |
 
 ---
@@ -115,7 +115,7 @@ npm run dev
 ```bash
 npm run deploy
 # 或者
-vercel --prod --yes --name kimi-in-word --scope joozozhaos-projects  # 域名沿用旧项目名，见「更名后续」
+vercel --prod --yes --scope joozozhaos-projects
 ```
 
 ---
@@ -184,7 +184,7 @@ API 依据：[Word Paragraph](https://learn.microsoft.com/en-us/javascript/api/w
 - 自动记忆字体、字号、间距等有效设置；不记忆正文、检查结果、应用范围、自动标题识别及页边距开关。支持恢复当前预设。
 - 修复自动编号标题被重置缩进与对齐的问题。编号识别将“第…节”识别为二级，并避免把句末带句号、问号、感叹号或分号的编号正文当成新标题。
 - 空白或无效数值会明确报错，不再静默转为零。新增参数校验、只读检查、编号标题保留及自定义标题格式测试。
-- 可以直接打开排版页：`https://kimi-in-word.vercel.app/taskpane.html?tab=formatting`。实际检查和应用仍需在 Word 加载项中操作。
+- 可以直接打开排版页：`https://joozo-ai-word.vercel.app/taskpane.html?tab=formatting`。实际检查和应用仍需在 Word 加载项中操作。
 
 ### 简化排版界面
 
@@ -194,12 +194,12 @@ API 依据：[Word Paragraph](https://learn.microsoft.com/en-us/javascript/api/w
 
 ## 更名后续
 
-产品对外名称已改为 **JoozoAiWord**，代码、清单、界面与图标均已同步。以下外部标识符仍沿用旧名，暂未改动：
+产品对外名称已改为 **JoozoAiWord**，代码、清单、界面与图标均已同步。仓库名与线上域名也已更换：
 
 | 项 | 现状 | 更换的影响 |
 | :--- | :--- | :--- |
-| 线上域名 | `kimi-in-word.vercel.app` | 需在 Vercel 绑定新域名，并更新 `manifest.xml` 里全部 8 处 URL；已安装的旧加载项需重新侧载 |
-| GitHub 仓库 | `Ai-in-Office/kimi-in-word` | 改名后仓库地址自动跳转，但 Vercel 的 Git 连接需要重新确认 |
+| 线上域名 | 已改为 `joozo-ai-word.vercel.app` | 旧域名 `kimi-in-word.vercel.app` 仍可访问并自动跳转；已安装的旧加载项需重新侧载 |
+| GitHub 仓库 | 已改为 `Ai-in-Office/joozo-ai-word` | 旧地址自动跳转 |
 | 本地目录 | `Ai in Office/Kimi in Word` | 可随时重命名，不影响功能 |
 
-若要更换，可优先注册 `joozoaiword.com` / `joozoaiword.cn`（当前均未注册），在 Vercel 绑定自定义域名后把清单里的地址一并替换。
+如需独立域名，可注册 `joozoaiword.com` / `joozoaiword.cn`（当前均未注册），在 Vercel 绑定后把清单里的地址一并替换。
