@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const formatting = require('../public/formatting');
 function paragraph(text, styleBuiltIn = 'Normal', extra = {}) {
-  return { text, styleBuiltIn, isListItem: false, font: { bold: false, italic: true, color: '#123456' }, load() {}, parentTableOrNullObject: { isNullObject: true, load() {} }, ...extra };
+  return { text, styleBuiltIn, style: extra.style || '', isListItem: false, font: { bold: false, italic: true, color: '#123456' }, load() {}, parentTableOrNullObject: { isNullObject: true, load() {} }, ...extra };
 }
 function host(items, selected = items, supportMargins = false) {
   const collection = items => ({ items, load() {} });
@@ -52,17 +52,107 @@ function makePicture(width, height, inTable = false, isListItem = false) {
     paragraph: { isListItem, alignment: 'Justified', firstLineIndent: 24, leftIndent: 12, rightIndent: 6, spaceBefore: 0, spaceAfter: 0, load() {} }
   };
 }
+function makeHeaderFooterBody(paragraphs = [paragraph('')]) {
+  const pictures = [];
+  const cells = [];
+  const body = {
+    paragraphs: { items: paragraphs, getLast: () => paragraphs[paragraphs.length - 1], load() {} },
+    clear() {
+      paragraphs.splice(1);
+      paragraphs[0].text = '';
+    },
+    insertParagraph(text = '', _location = 'End') {
+      const p = paragraph(text);
+      p.insertText = value => {
+        p.text = value;
+        return {
+          insertField() {
+            p.field = { type: 'Page' };
+            return p.field;
+          }
+        };
+      };
+      paragraphs.push(p);
+      return p;
+    },
+    insertTable(_rows, cols, _location, values) {
+      const rows = Array.from({ length: 1 }, () => ({ font: {}, verticalAlignment: null, shadingColor: null, setCellPadding() {} }));
+      const table = {
+        rowCount: 1,
+        headerRowCount: 0,
+        alignment: '',
+        autoFitWindow() {},
+        _borders: {},
+        getBorder(loc) {
+          this._borders[loc] = this._borders[loc] || makeBorder();
+          return this._borders[loc];
+        },
+        getCell(_row, column) {
+          if (!cells[column]) {
+            const cellParagraphs = [paragraph((values && values[0] && values[0][column]) || '')];
+            cellParagraphs[0].borders = {
+              items: ['Top', 'Bottom', 'Left', 'Right'].map(borderType => ({ borderType, isVisible: null, lineStyle: null, lineWidth: null, color: null }))
+            };
+            cells[column] = {
+              verticalAlignment: '',
+              shadingColor: '',
+              body: makeHeaderFooterBody(cellParagraphs),
+              setCellPadding() {},
+              getBorder(loc) {
+                this._borders = this._borders || {};
+                this._borders[loc] = this._borders[loc] || makeBorder();
+                return this._borders[loc];
+              }
+            };
+          }
+          return cells[column];
+        }
+      };
+      table.rows = { items: rows };
+      return table;
+    },
+    insertInlinePictureFromBase64(_base64, _location) {
+      const picture = { width: null, lockAspectRatio: false };
+      pictures.push(picture);
+      return picture;
+    },
+    pictures,
+    cells
+  };
+  return body;
+}
 function richHost({ paragraphs = [], tables = [], inlinePictures = [], supportMargins = false, supportApi12 = true } = {}) {
   const collection = items => ({ items, load() {} });
-  const sections = [{ pageSetup: {} }, { pageSetup: {} }];
+  const sections = [0, 1].map(() => {
+    let header = makeHeaderFooterBody();
+    let footer = makeHeaderFooterBody();
+    const section = {
+      pageSetup: {},
+      getHeader: () => {
+        section._lastHeader = header;
+        return header;
+      },
+      getFooter: () => {
+        section._lastFooter = footer;
+        return footer;
+      }
+    };
+    return section;
+  });
+  sections[0].pageSetup = { pageWidth: 595.3, pageHeight: 841.9 };
+  sections[1].pageSetup = { pageWidth: 841.9, pageHeight: 595.3 };
   const supports = (set, version) => {
     if (set === 'WordApi' && version === '1.2') return supportApi12;
+    if (set === 'WordApi' && version === '1.5') return supportMargins;
     if (set === 'WordApi') return true;
     return set === 'WordApiDesktop' && supportMargins;
   };
+  const originalFetch = global.fetch;
+  global.fetch = async () => ({ ok: true, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer });
   return {
     sections,
     supports,
+    restore() { global.fetch = originalFetch; },
     Word: {
       run: async action => action({
         document: {
@@ -207,6 +297,61 @@ test('standard official preset applies 4-level fonts and asymmetric GB/T 9704 ma
   const overridden = formatting.options({ preset: 'report', headingFont: '宋体', marginCm: 2.5 });
   assert.equal(overridden.headingFonts, null);
   assert.equal(overridden.marginsBox, null);
+});
+test('weinet bid preset reproduces the extracted tender document formatting', async () => {
+  // The source marks headings with custom 1-4 级标题 styles, which map to built-in headings here.
+  const h = [paragraph('技术方案总述', 'Heading1'), paragraph('系统总体架构', 'Heading2'), paragraph('接口设计', 'Heading3'), paragraph('报文格式', 'Heading4')];
+  const rh = richHost({ paragraphs: h, supportMargins: true });
+  await formatting.apply({ preset: 'weinetBid', detectHeadings: true, margins: true, formatHeaderFooter: true }, rh);
+  assert.deepEqual(h.map(p => p.font.name), ['宋体', '宋体', '宋体', '宋体']);
+  assert.deepEqual(h.map(p => p.font.size), [22, 16, 14, 12]);
+  assert.deepEqual(h.map(p => p.font.bold), [true, true, true, true]);
+  const cm = 72 / 2.54;
+  assert.ok(Math.abs(rh.sections[0].pageSetup.topMargin - 3.17 * cm) < 0.01);
+  assert.ok(Math.abs(rh.sections[0].pageSetup.leftMargin - 2.54 * cm) < 0.01);
+  const o = formatting.options({ preset: 'weinetBid' });
+  assert.equal(o.font, '宋体');
+  assert.equal(o.size, 12);
+  assert.equal(o.lineMultiple, 1.5);
+  assert.equal(o.indentChars, 2);
+  assert.equal(o.before, 6);
+  assert.equal(o.after, 6);
+  assert.equal(o.formatHeaderFooter, true);
+  assert.equal(o.headerText, '北京微网通联股份有限公司');
+  assert.deepEqual(o.headingAlignments, ['Centered', 'Left', 'Left', 'Left']);
+  assert.deepEqual(o.headingSpaceBefore, [6, 6, 6, 6]);
+  assert.equal(o.headingLineMultiple, 1.5);
+});
+test('weinet preset recognizes the custom Chinese heading styles used by the source files', () => {
+  assert.equal(formatting.classify(paragraph('一级标题', 'Normal', { style: '1级标题' }), {}).level, 1);
+  assert.equal(formatting.classify(paragraph('二级标题', 'Normal', { style: '2 级标题' }), {}).level, 2);
+  assert.equal(formatting.classify(paragraph('三级标题', 'Normal', { style: '3 级标题' }), {}).level, 3);
+  assert.equal(formatting.classify(paragraph('四级标题', 'Normal', { style: '4 级标题' }), {}).level, 4);
+});
+test('weinet preset writes per-level spacing, section page size, header/footer table and embedded logo', async () => {
+  const h = [paragraph('总述', 'Heading1'), paragraph('架构', 'Heading2'), paragraph('接口', 'Heading3'), paragraph('报文', 'Heading4')];
+  const rh = richHost({ paragraphs: h, supportMargins: true });
+  const result = await formatting.apply({ preset: 'weinetBid', margins: true, formatHeaderFooter: true }, rh);
+  assert.deepEqual(h.map(p => p.alignment), ['Centered', 'Left', 'Left', 'Left']);
+  assert.deepEqual(h.map(p => p.spaceBefore), [6, 6, 6, 6]);
+  assert.deepEqual(h.map(p => p.spaceAfter), [6, 6, 6, 6]);
+  assert.equal(h[0].lineSpacing, 33);
+  const cm = 72 / 2.54;
+  assert.ok(Math.abs(rh.sections[0].pageSetup.pageWidth - 21 * cm) < 0.01);
+  assert.ok(Math.abs(rh.sections[0].pageSetup.pageHeight - 29.7 * cm) < 0.01);
+  assert.ok(Math.abs(rh.sections[1].pageSetup.pageWidth - 29.7 * cm) < 0.01);
+  assert.ok(Math.abs(rh.sections[1].pageSetup.pageHeight - 21 * cm) < 0.01);
+  assert.ok(Math.abs(rh.sections[1].pageSetup.topMargin - 2.54 * cm) < 0.01);
+  assert.ok(Math.abs(rh.sections[1].pageSetup.leftMargin - 3.17 * cm) < 0.01);
+  assert.ok(Math.abs(rh.sections[0].pageSetup.headerDistance - 1.5 * cm) < 0.01);
+  assert.ok(Math.abs(rh.sections[0].pageSetup.footerDistance - 2 * cm) < 0.01);
+  assert.equal(result.headers, 2);
+  assert.equal(result.footers, 2);
+  assert.equal(rh.sections[0].pageSetup.paperSize, 'A4');
+  assert.ok(rh.sections[0]._lastHeader.cells[0].body.pictures.length === 1);
+  assert.equal(rh.sections[0]._lastHeader.cells[1].body.paragraphs.items[0].text, '北京微网通联股份有限公司');
+  assert.ok(rh.sections[0]._lastFooter.cells[1].body.paragraphs.items.some(p => p.field));
+  assert.equal(rh.sections[0]._lastFooter.cells[2].body.paragraphs.items.at(-1).text, '-保密文件-');
 });
 test('formats three-line academic tables, header styling, cell paragraphs, and skips nested tables', async () => {
   const cellText = paragraph('单元格正文', 'Normal', { parentTableOrNullObject: { isNullObject: false, load() {} }, firstLineIndent: 24, leftIndent: 8 });

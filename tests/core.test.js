@@ -100,3 +100,62 @@ test('direct edit replaces selection in place and undo restores original safely'
   assert.equal(host.undoState, null);
   assert.equal(host.resultAnchor.expected, '原始句子');
 });
+
+// --- 2026-12-21 修复：选区同步保护、互斥提示、写回退路、无 alert ---
+const uiSource = source.slice(source.indexOf('  function updateSelectionUI'), source.indexOf('  async function releaseTrackedRange'));
+test('selection sync keeps unsaved manual input and manual refresh still overrides it', () => {
+  const makeEl = () => ({ value: '', textContent: '', className: '', title: '', querySelector() { return { textContent: '' }; } });
+  const textarea = makeEl();
+  const host = {
+    inputDirty: true,
+    lastSyncedSelectionText: 'Word 原文',
+    isWordReady: true,
+    document: { activeElement: textarea, getElementById: id => (id === 'selectionText' ? textarea : makeEl()) }
+  };
+  vm.createContext(host); vm.runInContext(uiSource, host);
+  textarea.value = '我手输的修改';
+  host.updateSelectionUI('Word 新选区');
+  assert.equal(textarea.value, '我手输的修改', '未提交的手输内容不得被选区同步覆盖');
+  host.updateSelectionUI('Word 新选区', { force: true });
+  assert.equal(textarea.value, 'Word 新选区', '显式刷新必须覆盖输入框');
+  assert.equal(host.inputDirty, false);
+  assert.equal(host.lastSyncedSelectionText, 'Word 新选区');
+});
+test('selection sync still updates a clean input box', () => {
+  const makeEl = () => ({ value: '', textContent: '', className: '', title: '', querySelector() { return { textContent: '' }; } });
+  const textarea = makeEl();
+  const host = {
+    inputDirty: false,
+    lastSyncedSelectionText: '',
+    isWordReady: true,
+    document: { activeElement: null, getElementById: id => (id === 'selectionText' ? textarea : makeEl()) }
+  };
+  vm.createContext(host); vm.runInContext(uiSource, host);
+  host.updateSelectionUI('Word 选区');
+  assert.equal(textarea.value, 'Word 选区');
+});
+test('user typing keeps the dirty flag so the next Word sync cannot overwrite it', () => {
+  const makeEl = () => ({ value: '', textContent: '', className: '', title: '', querySelector() { return { textContent: '' }; } });
+  const textarea = makeEl();
+  const host = {
+    inputDirty: false,
+    lastSyncedSelectionText: 'Word 原文',
+    isWordReady: true,
+    document: { activeElement: textarea, getElementById: id => (id === 'selectionText' ? textarea : makeEl()) }
+  };
+  vm.createContext(host); vm.runInContext(uiSource, host);
+  host.inputDirty = true;
+  textarea.value = '我手输的修改';
+  host.updateSelectionUI('我手输的修改', { source: 'user' });
+  assert.equal(host.inputDirty, true, '用户输入不得被当作 Word 同步而清掉脏标记');
+  host.document.activeElement = null;
+  host.updateSelectionUI('Word 新选区');
+  assert.equal(textarea.value, '我手输的修改', '失焦后 Word 选区仍不得覆盖未提交的手输内容');
+});
+test('taskpane no longer uses blocking alert and reports writeback fallback', () => {
+  assert.equal(source.includes('alert('), false, '不应再使用模态 alert');
+  assert.ok(source.includes('resolveRetryAnchor'), '重试应走可复用锚点解析');
+  assert.ok(source.includes('手动写回'), '写回失败应提示可手动写回');
+  assert.ok(source.includes('已有 AI 修改任务在进行'), '互斥时应给出提示');
+  assert.ok(source.includes('正在排版文档'), '排版互斥时应给出提示');
+});

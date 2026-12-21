@@ -5,6 +5,8 @@
   const MAX_TABLES = 200;
   const MAX_TABLE_ROWS = 200;
   const MAX_IMAGES = 500;
+  // 从投标源文件 word/media/image1.png 原样内嵌，避免网络受限时页眉 Logo 丢失。
+  const WEINET_HEADER_LOGO = 'data:image/png;base64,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';
   const TABLE_STYLES = ['grid', 'threeLine', 'clean'];
   const PRESETS = {
     business: {
@@ -74,6 +76,42 @@
       marginCm: 2.54,
       tableStyle: 'clean', tableFont: '微软雅黑', tableSize: 10, tableHeaderBg: '#F8FAFC', tableBorderColor: '#1E293B', tableInnerBorderColor: '#E2E8F0',
       imageMaxWidthCm: 15, imageAlignment: 'Centered'
+    },
+    // 从北京微网通联投标上海浦发的《技术文件》《商务文件》实测提取：
+    // 正文内容 / 1–4 级标题 / 页面设置 / 页眉页脚 / 表格
+    weinetBid: {
+      label: '微网投标',
+      tag: '实测提取',
+      summary: '宋体12pt · 1.5倍行距 · 4级标题 · 页眉页脚',
+      font: '宋体', size: 12,
+      headingFont: '宋体', headingSizes: [22, 16, 14, 12],
+      headingFonts: ['宋体', '宋体', '宋体', '宋体'],
+      headingBolds: [true, true, true, true],
+      headingAlignments: ['Centered', 'Left', 'Left', 'Left'],
+      headingSpaceBefore: [6, 6, 6, 6],
+      headingSpaceAfter: [6, 6, 6, 6],
+      headingLineMultiple: 1.5,
+      lineMultiple: 1.5, indentChars: 2, before: 6, after: 6, alignment: 'Justified',
+      marginCm: 2.54,
+      defaultMargins: true,
+      formatHeaderFooter: true,
+      marginsBox: { top: 3.17, bottom: 3.17, left: 2.54, right: 2.54 },
+      landscapeMarginsBox: { top: 2.54, bottom: 2.54, left: 3.17, right: 3.17 },
+      pageSize: 'A4', headerDistanceCm: 1.5, footerDistanceCm: 2.0,
+      repeatHeaderFooter: true,
+      headerLeftImage: WEINET_HEADER_LOGO,
+      headerLeftWidthCm: 3.0,
+      headerText: '北京微网通联股份有限公司',
+      headerAlignment: 'Right',
+      headerFont: '宋体', headerSize: 9,
+      headerBorder: { style: 'single', width: 0.75, color: '#000000' },
+      footerLeft: '版权所有©北京微网通联股份有限公司-',
+      footerMid: '保密文件',
+      footerRight: '-',
+      footerFont: '宋体', footerSize: 9,
+      footerPageNumber: true,
+      tableStyle: 'grid', tableFont: '宋体', tableSize: 12, tableHeaderBg: '#B8CCE4', tableBorderColor: '#A6A6A6', tableInnerBorderColor: '#A6A6A6',
+      imageMaxWidthCm: 15, imageAlignment: 'Centered'
     }
   };
   function parseColor(value, fallback) {
@@ -90,7 +128,8 @@
     const value = {
       ...preset,
       detectHeadings: false,
-      margins: false,
+      margins: !!preset.defaultMargins,
+      formatHeaderFooter: !!preset.formatHeaderFooter,
       formatTables: false,
       formatImages: false,
       formatCaptions: false,
@@ -118,6 +157,50 @@
     if (typeof value.font !== 'string' || !value.font.trim() || value.font.length > 60) throw new Error('请填写有效字体名称');
     if (typeof value.headingFont !== 'string' || !value.headingFont.trim() || value.headingFont.length > 60) throw new Error('请填写有效标题字体');
     if (typeof value.tableFont !== 'string' || !value.tableFont.trim() || value.tableFont.length > 60) throw new Error('请填写有效表格字体');
+    const alignmentValues = ['Left', 'Justified', 'Centered', 'Right'];
+    if (Array.isArray(value.headingAlignments)
+      && (value.headingAlignments.length !== 4 || value.headingAlignments.some(align => !alignmentValues.includes(align)))) {
+      throw new Error('标题对齐方式需按四级标题分别设置');
+    }
+    for (const [key, label] of [['headingSpaceBefore', '标题段前'], ['headingSpaceAfter', '标题段后']]) {
+      if (!Array.isArray(value[key])) continue;
+      if (value[key].length !== 4) throw new Error(label + '需按四级标题分别设置');
+      value[key] = value[key].map(num => {
+        const parsed = Number(num);
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 72) throw new Error(label + '需在 0–72 磅之间');
+        return parsed;
+      });
+    }
+    if (value.headingLineMultiple !== null && typeof value.headingLineMultiple !== 'undefined') {
+      value.headingLineMultiple = Number(value.headingLineMultiple);
+      if (!Number.isFinite(value.headingLineMultiple) || value.headingLineMultiple < 1 || value.headingLineMultiple > 3) {
+        throw new Error('标题行距需在 1–3 倍之间');
+      }
+    }
+    if (value.pageSize && !['A4', 'A3', 'Letter'].includes(value.pageSize)) throw new Error('纸张规格无效');
+    for (const [key, label] of [['headerDistanceCm', '页眉距顶'], ['footerDistanceCm', '页脚距底'], ['headerSize', '页眉字号'], ['footerSize', '页脚字号']]) {
+      if (value[key] === null || typeof value[key] === 'undefined') continue;
+      value[key] = Number(value[key]);
+      const max = key.endsWith('Size') ? 18 : 5;
+      if (!Number.isFinite(value[key]) || value[key] < 0.1 || value[key] > max) throw new Error(label + '超出允许范围');
+    }
+    if (value.headerAlignment && !alignmentValues.includes(value.headerAlignment)) throw new Error('页眉对齐方式无效');
+    for (const key of ['headerText', 'headerLeftImage', 'footerLeft', 'footerMid', 'footerRight']) {
+      if (value[key] === null || typeof value[key] === 'undefined') continue;
+      const maxLength = key === 'headerLeftImage' && value[key].startsWith('data:image/') ? 200000 : 300;
+      if (typeof value[key] !== 'string' || value[key].length > maxLength) throw new Error('页眉页脚内容过长');
+    }
+    if (value.headerBorder) {
+      if (!['single', 'double', 'none'].includes(value.headerBorder.style)) throw new Error('页眉底边线样式无效');
+      value.headerBorder = {
+        ...value.headerBorder,
+        width: Number(value.headerBorder.width),
+        color: parseColor(value.headerBorder.color, '#000000')
+      };
+      if (!Number.isFinite(value.headerBorder.width) || value.headerBorder.width < 0.25 || value.headerBorder.width > 6) {
+        throw new Error('页眉底边线宽度无效');
+      }
+    }
     value.tableHeaderBg = parseColor(value.tableHeaderBg, '');
     value.tableBorderColor = parseColor(value.tableBorderColor, '#94A3B8') || '#94A3B8';
     value.tableInnerBorderColor = parseColor(value.tableInnerBorderColor, '#CBD5E1') || '#CBD5E1';
@@ -133,27 +216,32 @@
       const fallbackH4 = preset.headingSizes[3] || Math.max(8, Math.min(value.headingSizes[2], value.size));
       value.headingSizes = [...value.headingSizes, fallbackH4];
     }
-    if (value.marginsBox) {
+    for (const key of ['marginsBox', 'landscapeMarginsBox']) {
+      if (!value[key]) continue;
       const normalized = {};
       for (const side of ['top', 'bottom', 'left', 'right']) {
-        const num = Number(value.marginsBox[side]);
+        const num = Number(value[key][side]);
         if (!Number.isFinite(num) || num < 1 || num > 5) throw new Error('页边距需在 1–5 之间');
         normalized[side] = num;
       }
-      value.marginsBox = normalized;
+      value[key] = normalized;
     }
     value.scope = value.scope || 'document';
     value.detectHeadings = !!value.detectHeadings;
     value.margins = !!value.margins;
+    value.formatHeaderFooter = !!value.formatHeaderFooter;
     value.formatTables = !!value.formatTables;
     value.formatImages = !!value.formatImages;
     value.formatCaptions = !!value.formatCaptions;
     if (value.margins && value.scope === 'selection') throw new Error('页边距只能应用于整篇文档');
+    if (value.formatHeaderFooter && value.scope === 'selection') throw new Error('页眉页脚只能应用于整篇文档');
     return value;
   }
   function classify(paragraph, settings) {
     if (!paragraph.text.trim()) return { skip: 'empty' };
     if (!paragraph.parentTableOrNullObject.isNullObject) return { skip: 'table' };
+    const customHeading = /(?:^|\s)([1-4])\s*级标题$/i.exec(paragraph.style || '');
+    if (customHeading) return { kind: 'heading', level: Number(customHeading[1]) };
     const style = paragraph.styleBuiltIn || '';
     const heading = /^Heading([1-9])$/i.exec(style);
     if (heading) return { kind: 'heading', level: Number(heading[1]) };
@@ -270,7 +358,183 @@
     const bold = Array.isArray(settings.headingBolds) && typeof settings.headingBolds[idx] === 'boolean'
       ? settings.headingBolds[idx]
       : true;
-    return { font, size: settings.headingSizes[idx], bold };
+    return {
+      font,
+      size: settings.headingSizes[idx],
+      bold,
+      alignment: (Array.isArray(settings.headingAlignments) && settings.headingAlignments[idx]) || null,
+      spaceBefore: (Array.isArray(settings.headingSpaceBefore) && settings.headingSpaceBefore[idx]) ?? [14, 10, 8, 6][idx],
+      spaceAfter: (Array.isArray(settings.headingSpaceAfter) && settings.headingSpaceAfter[idx]) ?? [8, 6, 4, 3][idx],
+      lineMultiple: settings.headingLineMultiple || null
+    };
+  }
+  function pageSizePoints(name) {
+    return {
+      A4: { width: 21 * CM_TO_PT, height: 29.7 * CM_TO_PT },
+      A3: { width: 29.7 * CM_TO_PT, height: 42 * CM_TO_PT },
+      Letter: { width: 8.5 * 72, height: 11 * 72 }
+    }[name] || { width: 21 * CM_TO_PT, height: 29.7 * CM_TO_PT };
+  }
+  function arrayBufferToBase64(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(binary);
+  }
+  async function loadHeaderImage(url) {
+    if (!url) return '';
+    if (url.startsWith('data:image/') && url.includes(';base64,')) return url.slice(url.indexOf(';base64,') + 8);
+    if (typeof fetch !== 'function') return '';
+    const response = await fetch(url, { cache: 'force-cache' });
+    if (!response.ok) throw new Error('页眉 Logo 加载失败（HTTP ' + response.status + '）');
+    return arrayBufferToBase64(await response.arrayBuffer());
+  }
+  function removeCellBorders(cell) {
+    for (const side of ['Top', 'Bottom', 'Left', 'Right']) setBorder(cell, side, 'None');
+  }
+  function insertHeaderTable(header, imageBase64, settings) {
+    const table = header.insertTable(1, 2, 'Start', [['', settings.headerText || '']]);
+    table.alignment = 'Centered';
+    if (typeof table.autoFitWindow === 'function') table.autoFitWindow();
+    table.headerRowCount = 0;
+    const left = table.getCell(0, 0);
+    const right = table.getCell(0, 1);
+    for (const cell of [left, right]) {
+      cell.verticalAlignment = 'Center';
+      cell.shadingColor = '#FFFFFF';
+      cell.setCellPadding('Top', 0);
+      cell.setCellPadding('Bottom', 0);
+      cell.setCellPadding('Left', 0);
+      cell.setCellPadding('Right', 0);
+      removeCellBorders(cell);
+    }
+    setBorder(table, 'Top', 'None');
+    setBorder(table, 'Left', 'None');
+    setBorder(table, 'Right', 'None');
+    setBorder(table, 'InsideVertical', 'None');
+    if (settings.headerBorder && settings.headerBorder.style !== 'none') {
+      setBorder(table, 'Bottom', 'Single', settings.headerBorder.width || 0.75, settings.headerBorder.color || '#000000');
+    }
+    if (imageBase64 && typeof left.body.insertInlinePictureFromBase64 === 'function') {
+      left.body.clear();
+      const paragraph = left.body.insertParagraph('', 'Start');
+      const picture = left.body.insertInlinePictureFromBase64(imageBase64, 'Start');
+      picture.lockAspectRatio = true;
+      picture.width = (Number(settings.headerLeftWidthCm) || 3) * CM_TO_PT;
+      paragraph.alignment = 'Left';
+      paragraph.firstLineIndent = 0;
+      paragraph.leftIndent = 0;
+      paragraph.rightIndent = 0;
+      paragraph.spaceBefore = 0;
+      paragraph.spaceAfter = 0;
+    }
+    const leftParagraph = left.body.paragraphs.getLast();
+    leftParagraph.alignment = 'Left';
+    leftParagraph.spaceBefore = 0;
+    leftParagraph.spaceAfter = 0;
+    leftParagraph.font.name = settings.headerFont || '宋体';
+    leftParagraph.font.size = settings.headerSize || 9;
+    const rightParagraph = right.body.paragraphs.getLast();
+    rightParagraph.alignment = settings.headerAlignment || 'Right';
+    rightParagraph.firstLineIndent = 0;
+    rightParagraph.leftIndent = 0;
+    rightParagraph.rightIndent = 0;
+    rightParagraph.spaceBefore = 0;
+    rightParagraph.spaceAfter = 0;
+    rightParagraph.lineSpacing = (settings.headerSize || 9) * 1.25;
+    rightParagraph.font.name = settings.headerFont || '宋体';
+    rightParagraph.font.size = settings.headerSize || 9;
+    return table;
+  }
+  function insertFooterTable(footer, settings, supports) {
+    const table = footer.insertTable(1, 3, 'Start', [[
+      settings.footerLeft || '',
+      '',
+      settings.footerMid || ''
+    ]]);
+    table.alignment = 'Centered';
+    if (typeof table.autoFitWindow === 'function') table.autoFitWindow();
+    table.headerRowCount = 0;
+    const alignments = ['Left', 'Right', 'Right'];
+    for (let index = 0; index < 3; index++) {
+      const cell = table.getCell(0, index);
+      cell.body.clear();
+      cell.verticalAlignment = 'Center';
+      cell.shadingColor = '#FFFFFF';
+      cell.setCellPadding('Top', 0);
+      cell.setCellPadding('Bottom', 0);
+      cell.setCellPadding('Left', 0);
+      cell.setCellPadding('Right', 0);
+      removeCellBorders(cell);
+      const paragraph = cell.body.insertParagraph('', 'Start');
+      paragraph.alignment = alignments[index];
+      paragraph.firstLineIndent = 0;
+      paragraph.leftIndent = 0;
+      paragraph.rightIndent = 0;
+      paragraph.spaceBefore = 0;
+      paragraph.spaceAfter = 0;
+      paragraph.lineSpacing = (settings.footerSize || 9) * 1.25;
+      paragraph.font.name = settings.footerFont || '宋体';
+      paragraph.font.size = settings.footerSize || 9;
+    }
+    const left = table.getCell(0, 0).body.paragraphs.getLast();
+    const middle = table.getCell(0, 1).body.paragraphs.getLast();
+    const right = table.getCell(0, 2).body.paragraphs.getLast();
+    left.insertText(settings.footerLeft || '', 'Replace');
+    if (settings.footerPageNumber) {
+      if (supports('WordApi', '1.5')) {
+        const start = middle.insertText('-', 'Replace');
+        const field = start.insertField('End', 'Page', '', true);
+        middle.insertText('-', 'End');
+        if (!field) middle.insertText('1', 'End');
+      } else {
+        middle.insertText('-1-', 'Replace');
+      }
+    }
+    const rightEdge = settings.footerRight || '-';
+    right.insertText(`${rightEdge}${settings.footerMid || ''}${rightEdge}`, 'Replace');
+    return table;
+  }
+  function applyHeaderBorder(paragraph, settings, supports) {
+    if (!supports('WordApiDesktop', '1.3') || !settings.headerBorder || settings.headerBorder.style === 'none') return false;
+    if (!paragraph || !paragraph.borders || !Array.isArray(paragraph.borders.items)) return false;
+    const widthMap = { 0.25: 'Pt025', 0.5: 'Pt050', 0.75: 'Pt075', 1: 'Pt100', 1.5: 'Pt150', 2.25: 'Pt225', 3: 'Pt300', 4.5: 'Pt450', 6: 'Pt600' };
+    const bottom = paragraph.borders.items.find(border => border.borderType === 'Bottom');
+    if (!bottom) return false;
+    bottom.isVisible = true;
+    bottom.lineStyle = settings.headerBorder.style === 'double' ? 'Double' : 'Single';
+    bottom.lineWidth = widthMap[settings.headerBorder.width] || 'Pt075';
+    bottom.color = settings.headerBorder.color || '#000000';
+    return true;
+  }
+  function applyPageSetup(section, settings, suppliesDesktop) {
+    if (!suppliesDesktop) return false;
+    const size = pageSizePoints(settings.pageSize);
+    const pageWidth = Number(section.pageSetup.pageWidth);
+    const pageHeight = Number(section.pageSetup.pageHeight);
+    const landscape = Number.isFinite(pageWidth) && Number.isFinite(pageHeight) && pageWidth > pageHeight;
+    section.pageSetup.paperSize = settings.pageSize || 'A4';
+    section.pageSetup.pageWidth = landscape ? size.height : size.width;
+    section.pageSetup.pageHeight = landscape ? size.width : size.height;
+    section.pageSetup.headerDistance = settings.headerDistanceCm * CM_TO_PT;
+    section.pageSetup.footerDistance = settings.footerDistanceCm * CM_TO_PT;
+    return true;
+  }
+  function applySectionMargins(section, settings) {
+    if (!settings.margins) return;
+    const pageWidth = Number(section.pageSetup.pageWidth);
+    const pageHeight = Number(section.pageSetup.pageHeight);
+    const landscape = Number.isFinite(pageWidth) && Number.isFinite(pageHeight) && pageWidth > pageHeight;
+    const box = landscape && settings.landscapeMarginsBox
+      ? settings.landscapeMarginsBox
+      : settings.marginsBox;
+    const points = box || { top: settings.marginCm, bottom: settings.marginCm, left: settings.marginCm, right: settings.marginCm };
+    section.pageSetup.topMargin = points.top * CM_TO_PT;
+    section.pageSetup.bottomMargin = points.bottom * CM_TO_PT;
+    section.pageSetup.leftMargin = points.left * CM_TO_PT;
+    section.pageSetup.rightMargin = points.right * CM_TO_PT;
   }
   async function run(input, host, dryRun) {
     const settings = options(input);
@@ -292,9 +556,11 @@
       if (selection) { selection.load('text'); await ctx.sync(); if (!selection.text.trim()) throw new Error('请先在 Word 中选中需要排版的文字'); }
       const targetRange = selection || ctx.document.body;
       const paragraphs = targetRange.paragraphs;
-      paragraphs.load('items/text,items/styleBuiltIn,items/isListItem');
-      const sections = settings.margins ? ctx.document.sections : null;
-      if (sections) sections.load('items');
+      paragraphs.load('items/text,items/style,items/styleBuiltIn,items/isListItem');
+      const sections = settings.margins || settings.formatHeaderFooter ? ctx.document.sections : null;
+      if (sections) {
+        sections.load('items/pageSetup/pageWidth,items/pageSetup/pageHeight');
+      }
       const tables = settings.formatTables && targetRange.tables ? targetRange.tables : null;
       if (settings.formatTables && !tables) result.warnings.push('当前环境不支持读取表格集合，已跳过表格格式化。');
       if (tables) tables.load('items/rowCount,items/isUniform');
@@ -368,7 +634,13 @@
         if (needsResize) result.resizedImages++;
         imagePlan.push({ pic, needsResize });
       }
-      if (sections) result.sections = sections.items.length;
+      if (sections) {
+        result.sections = sections.items.length;
+        if (settings.formatHeaderFooter) {
+          result.headers = sections.items.length;
+          result.footers = sections.items.length;
+        }
+      }
       if (dryRun) return;
       // 1. Format body, heading, list, caption and (when enabled) table cell paragraphs.
       for (const item of plan) {
@@ -401,15 +673,12 @@
           p.font.size = style.size;
           p.font.bold = style.bold;
           if (!p.isListItem) {
-            p.alignment = (kind === 'title' || (settings.centerH1 && level === 1)) ? 'Centered' : 'Left';
+            p.alignment = style.alignment || ((kind === 'title' || (settings.centerH1 && level === 1)) ? 'Centered' : 'Left');
             p.firstLineIndent = 0; p.leftIndent = 0; p.rightIndent = 0;
           }
-          const spaceBeforeMap = [14, 10, 8, 6];
-          const spaceAfterMap = [8, 6, 4, 3];
-          const idx = Math.min(Math.max(level, 1), 4) - 1;
-          p.spaceBefore = spaceBeforeMap[idx];
-          p.spaceAfter = spaceAfterMap[idx];
-          p.lineSpacing = Math.max(18, style.size * 1.4);
+          p.spaceBefore = style.spaceBefore;
+          p.spaceAfter = style.spaceAfter;
+          p.lineSpacing = Math.max(18, style.size * (style.lineMultiple || 1.4));
         } else {
           p.font.name = settings.font;
           p.font.size = settings.size;
@@ -440,17 +709,35 @@
           pic.paragraph.spaceAfter = 4;
         }
       }
-      // 4. Apply page margins when explicitly enabled and supported.
-      if (sections) for (const section of sections.items) {
-        if (settings.marginsBox) {
-          section.pageSetup.topMargin = settings.marginsBox.top * CM_TO_PT;
-          section.pageSetup.bottomMargin = settings.marginsBox.bottom * CM_TO_PT;
-          section.pageSetup.leftMargin = settings.marginsBox.left * CM_TO_PT;
-          section.pageSetup.rightMargin = settings.marginsBox.right * CM_TO_PT;
-        } else {
-          const points = settings.marginCm * CM_TO_PT;
-          section.pageSetup.topMargin = points; section.pageSetup.bottomMargin = points;
-          section.pageSetup.leftMargin = points; section.pageSetup.rightMargin = points;
+      // 4. Apply section page setup, margins, headers, and footers.
+      if (sections) {
+        result.headers = 0;
+        result.footers = 0;
+        result.pageSettings = 0;
+        result.headerBorderApplied = 0;
+        const imageBase64 = settings.formatHeaderFooter ? await loadHeaderImage(settings.headerLeftImage) : '';
+        const canDesktop = supports('WordApiDesktop', '1.3');
+        for (const section of sections.items) {
+          applySectionMargins(section, settings);
+          if (settings.formatHeaderFooter) {
+            if (applyPageSetup(section, settings, canDesktop)) result.pageSettings++;
+            insertHeaderTable(section.getHeader('Primary'), imageBase64, settings);
+            const pageNumberWarning = '当前 Word 不支持自动页码域，页脚已写入占位页码；请在桌面 Word 中重新排版。';
+            if (settings.footerPageNumber && !supports('WordApi', '1.5') && !result.warnings.includes(pageNumberWarning)) {
+              result.warnings.push(pageNumberWarning);
+            }
+            insertFooterTable(section.getFooter('Primary'), settings, supports);
+            const headerParagraph = section.getHeader('Primary').paragraphs.getLast();
+            headerParagraph.spaceBefore = (settings.headerSize || 9) * 2;
+            if (canDesktop && applyHeaderBorder(headerParagraph, settings, supports)) {
+              result.headerBorderApplied++;
+            } else if (settings.headerBorder && settings.headerBorder.style !== 'none') {
+              const borderWarning = '当前 Word 不支持页眉底边线，已保留 Logo、公司名和页脚内容。';
+              if (!result.warnings.includes(borderWarning)) result.warnings.push(borderWarning);
+            }
+            result.headers++;
+            result.footers++;
+          }
         }
       }
       await ctx.sync();

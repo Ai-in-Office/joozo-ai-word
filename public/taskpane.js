@@ -36,6 +36,10 @@
   let undoState = null;
   let formattingBusy = false;
   let refreshFormattingHost = () => {};
+  // 输入框是否有用户手输、尚未提交的修改（用于保护选区同步不覆盖手输内容）
+  let inputDirty = false;
+  // 最近一次选区同步带回来的 Word 原文，用于判断输入框是否已被用户改过
+  let lastSyncedSelectionText = '';
 
   // 去 AI 味规则包（public/rules/humanize-zh.md）
   // 按需加载：只在用户点击「去 AI 味」时才请求，不影响启动速度。
@@ -207,7 +211,7 @@
     }
   }
 
-  async function fetchSelectionFromWord() {
+  async function fetchSelectionFromWord({ force = false } = {}) {
     if (!isWordReady || typeof Word === 'undefined') return;
     try {
       await Word.run(async (context) => {
@@ -217,23 +221,37 @@
 
         const text = (selection.text || '').trim();
         currentSelectionText = text;
-        updateSelectionUI(text);
+        updateSelectionUI(text, { force });
       });
     } catch (e) {
       console.error('抓取选区失败:', e);
     }
   }
 
-  function updateSelectionUI(text) {
+  // source: 'word' 表示来自 Word 选区同步；'user' 表示用户自己在输入框里改字
+  function updateSelectionUI(text, { force = false, source = 'word' } = {}) {
     const textarea = document.getElementById('selectionText');
     const charCount = document.getElementById('selectionCharCount');
     const badge = document.getElementById('selectionBadge');
 
-    if (textarea && document.activeElement !== textarea) {
+    // 输入框里有用户手输且未提交的修改时，Word 选区同步不得覆盖
+    const hasUnsavedInput = source === 'word'
+      && !!textarea
+      && inputDirty
+      && textarea.value.trim() !== (lastSyncedSelectionText || '').trim();
+    const skipOverwrite = source === 'word' && !force && (document.activeElement === textarea || hasUnsavedInput);
+
+    if (textarea && !skipOverwrite) {
       textarea.value = text;
+      // 只有 Word 同步（成功写入输入框）才清除脏标记；用户输入必须保留脏状态
+      if (source === 'word') {
+        inputDirty = false;
+        lastSyncedSelectionText = text;
+      }
     }
     if (charCount) {
-      charCount.textContent = `${text.length} 字`;
+      const shown = textarea && skipOverwrite ? textarea.value : text;
+      charCount.textContent = `${shown.length} 字`;
     }
 
     if (badge) {
@@ -243,6 +261,11 @@
       } else {
         badge.className = isWordReady ? 'status-pill ready' : 'status-pill';
         badge.querySelector('.badge-text').textContent = isWordReady ? 'Word 就绪' : '预览模式';
+      }
+      if (skipOverwrite && textarea && textarea.value.trim() !== text) {
+        badge.title = '输入框有未提交的修改，Word 选区未覆盖。点右侧刷新按钮可重新同步。';
+      } else {
+        badge.title = 'Word 连接与选区状态';
       }
     }
   }
@@ -275,6 +298,26 @@
     return { range: editAnchor, expected: source };
   }
 
+  // 「重试」专用：上次可能已经把 Word 里的文字换掉了，不能再要求选区等于上次原文。
+  // 依次尝试：还原上次直接修改 → 重新捕获选区 → 放弃自动写回（仍可手动替换）。
+  async function resolveRetryAnchor(sourceText) {
+    if (!isWordReady) return null;
+    if (undoState) {
+      try {
+        await undoDirectEdit();
+        if (resultAnchor) return resultAnchor;
+      } catch (undoErr) {
+        showToast('无法自动还原上次修改：' + undoErr.message, 'warn');
+      }
+    }
+    try {
+      return await captureAnchor(sourceText);
+    } catch (anchorErr) {
+      showToast('原文位置已变化，本次重试不会自动写回，可手动替换', 'warn');
+      return null;
+    }
+  }
+
   async function applyAnchored(text, anchor, mode = 'plain') {
     if (!anchor || !isWordReady) throw new Error('没有可写回的原文位置，请在 Word 中重新选择原文后生成');
     await Word.run(anchor.range, async ctx => {
@@ -301,7 +344,7 @@
       resultAnchor = null;
       lastGeneratedResult = '';
     } catch (error) {
-      alert(error.message);
+      showToast(error.message, 'error', 5000);
     }
   }
 
@@ -337,7 +380,7 @@
       originalText: sourceText
     };
     currentSelectionText = appliedText;
-    updateSelectionUI(appliedText);
+    updateSelectionUI(appliedText, { force: true });
     showToast('已直接修改 Word 选中内容');
   }
 
@@ -362,7 +405,7 @@
     editAnchor = restoredRange;
     resultAnchor = { range: restoredRange, expected: state.originalText };
     currentSelectionText = state.originalText;
-    updateSelectionUI(state.originalText);
+    updateSelectionUI(state.originalText, { force: true });
     showToast('已撤销修改，还原为原文');
     return true;
   }
@@ -393,7 +436,7 @@
       });
       showToast(mode === 'plain' ? '已在下方插入（匹配原格式）' : '已在下方插入（保留富文本）');
     } catch (error) {
-      alert('插入失败：' + error.message);
+      showToast('插入失败：' + error.message, 'error', 5000);
     }
   }
 
@@ -485,13 +528,16 @@
     }
 
     refreshBtn?.addEventListener('click', () => {
-      fetchSelectionFromWord();
+      // 手动刷新是显式意图，必须覆盖输入框
+      inputDirty = false;
+      fetchSelectionFromWord({ force: true });
       showToast('已同步 Word 当前选区');
     });
 
     textInput?.addEventListener('input', (e) => {
       currentSelectionText = e.target.value;
-      updateSelectionUI(e.target.value);
+      inputDirty = true;
+      updateSelectionUI(e.target.value, { source: 'user' });
     });
 
     const actionPrompts = {
@@ -537,13 +583,49 @@
       }
     });
 
+    // 快捷键：Alt+1~7 触发对应快捷修改，Alt+Enter 执行自定义要求，Alt+R 重试
+    const HOTKEYS = {
+      '1': 'humanize',
+      '2': 'polish',
+      '3': 'shorten',
+      '4': 'expand',
+      '5': 'proofread',
+      '6': 'formal',
+      '7': 'translate'
+    };
+    document.addEventListener('keydown', (e) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      const selectionPanel = document.getElementById('tab-selection');
+      if (!selectionPanel?.classList.contains('active')) return;
+      const key = e.key.toLowerCase();
+      if (HOTKEYS[key]) {
+        e.preventDefault();
+        executeSelectionAction(HOTKEYS[key]);
+      } else if (key === 'enter') {
+        e.preventDefault();
+        runCustomBtn?.click();
+      } else if (key === 'r') {
+        e.preventDefault();
+        btnRegenerate?.click();
+      }
+    });
+
     async function executeSelectionAction(actType, customPrompt = '', overrideSource = null) {
-      if (activeRequest || formattingBusy) return;
+      // 互斥时必须给出提示，否则用户会以为按钮坏了
+      if (activeRequest) {
+        showToast('已有 AI 修改任务在进行，请等待完成或点击「停止」', 'warn');
+        return;
+      }
+      if (formattingBusy) {
+        showToast('正在排版文档，请等排版结束后再试', 'warn');
+        return;
+      }
       document.getElementById('reviewSuggestions')?.replaceChildren();
 
       const sourceText = (overrideSource ?? textInput?.value ?? currentSelectionText ?? '').trim();
       if (!sourceText) {
-        alert('请先在 Word 中选中要修改的文字，或在上方的输入框中粘贴内容。');
+        showToast('请先在 Word 中选中要修改的文字，或在上方的输入框中粘贴内容', 'warn');
+        textInput?.focus();
         return;
       }
 
@@ -572,21 +654,24 @@
       lastAction = { actType, customPrompt, sourceText };
       lastGeneratedResult = '';
       resultAnchor = null;
+      // 手输内容已被本次任务消费，之后允许 Word 选区重新同步
+      inputDirty = false;
+      lastSyncedSelectionText = sourceText;
 
       if (appliedBanner) appliedBanner.hidden = true;
       if (manualFooter) manualFooter.hidden = false;
+      manualFooter?.classList.remove('attention');
       loadingState.style.display = 'flex';
       resultCard.style.display = 'none';
       renderView.innerHTML = '';
       diffView.innerHTML = '';
 
       try {
-        // 如果刚刚直接修改过并且是点击“重试”，先还原再捕获或复用选区
+        // 「重试」时上次可能已把 Word 文字换掉，需先还原或重新捕获锚点
         let anchor = null;
         if (isWordReady) {
-          if (overrideSource && undoState) {
-            await undoDirectEdit();
-            anchor = resultAnchor;
+          if (overrideSource) {
+            anchor = await resolveRetryAnchor(sourceText);
           } else {
             anchor = await captureAnchor(sourceText);
           }
@@ -621,12 +706,17 @@
           } catch (applyErr) {
             if (appliedBanner) appliedBanner.hidden = true;
             if (manualFooter) manualFooter.hidden = false;
-            showToast('自动写回跳过：' + applyErr.message);
+            // 结果已生成且仍可手动写回，必须明确告诉用户退路
+            showToast('自动写回未成功：' + applyErr.message + '。可点击下方「替换选中内容」手动写回', 'warn', 6000);
+            if (manualFooter) {
+              manualFooter.hidden = false;
+              manualFooter.classList.add('attention');
+            }
           }
         }
       } catch (err) {
         loadingState.style.display = 'none';
-        alert('修改失败：' + err.message);
+        showToast('修改失败：' + err.message, 'error', 5000);
       }
     }
 
@@ -645,7 +735,7 @@
           if (manualFooter) manualFooter.hidden = false;
         }
       } catch (err) {
-        alert(err.message);
+        showToast(err.message, 'error', 5000);
       }
     });
 
@@ -688,11 +778,22 @@
 
     // 逐条审阅修改建议
     document.getElementById('btnReviewSelection')?.addEventListener('click', async () => {
-      if (activeRequest || formattingBusy) return;
+      if (activeRequest) {
+        showToast('已有 AI 修改任务在进行，请等待完成或点击「停止」', 'warn');
+        return;
+      }
+      if (formattingBusy) {
+        showToast('正在排版文档，请等排版结束后再试', 'warn');
+        return;
+      }
       lastGeneratedResult = '';
       resultAnchor = null;
       const source = (textInput.value || '').trim();
-      if (!source) return alert('请先选择要审阅的原文');
+      if (!source) {
+        showToast('请先选择要审阅的原文', 'warn');
+        textInput?.focus();
+        return;
+      }
       const panel = document.getElementById('reviewSuggestions');
       panel.textContent = '正在分析修改建议…';
       let anchor;
@@ -779,7 +880,11 @@
               reject.disabled = true;
             } catch (error) {
               panel.querySelectorAll('button').forEach(button => button.disabled = true);
-              alert(error.message + '；请重新生成建议后继续');
+              panel.appendChild(Object.assign(document.createElement('p'), {
+                className: 'review-error',
+                textContent: error.message + '；请重新生成建议后继续'
+              }));
+              showToast(error.message, 'error', 5000);
             } finally {
               applying = false;
             }
@@ -796,11 +901,13 @@
 
     btnReplace?.addEventListener('click', () => {
       if (!lastGeneratedResult) return;
+      manualFooter?.classList.remove('attention');
       wordReplaceSelection(lastGeneratedResult);
     });
 
     btnInsertAfter?.addEventListener('click', () => {
       if (!lastGeneratedResult) return;
+      manualFooter?.classList.remove('attention');
       wordInsertAfterSelection(lastGeneratedResult);
     });
   }
@@ -816,6 +923,7 @@
     const apply = el('btnApplyFormatting');
     const inspect = el('btnInspectFormatting');
     const margins = el('formatMargins');
+    const headerFooter = el('formatHeaderFooter');
     const status = el('formatStatus');
     const panel = el('formatInspection');
     const preferenceKey = 'joozo_ai_word_formatting_v1';
@@ -828,14 +936,22 @@
       ['formatBefore', 'before'],
       ['formatAfter', 'after'],
       ['formatAlignment', 'alignment'],
-      ['formatMarginCm', 'marginCm'],
       ['formatHeadingFont', 'headingFont'],
       ['formatTableStyle', 'tableStyle'],
       ['formatTableFont', 'tableFont'],
       ['formatTableSize', 'tableSize'],
       ['formatTableHeaderBg', 'tableHeaderBg'],
       ['formatImageMaxWidth', 'imageMaxWidthCm'],
-      ['formatImageAlignment', 'imageAlignment']
+      ['formatImageAlignment', 'imageAlignment'],
+      ['formatHeaderText', 'headerText'],
+      ['formatHeaderFont', 'headerFont'],
+      ['formatHeaderSize', 'headerSize'],
+      ['formatFooterLeft', 'footerLeft'],
+      ['formatFooterRight', 'footerMid'],
+      ['formatFooterFont', 'footerFont'],
+      ['formatFooterSize', 'footerSize'],
+      ['formatHeaderDistance', 'headerDistanceCm'],
+      ['formatFooterDistance', 'footerDistanceCm']
     ];
     const supports = (set, version) => !!(isWordReady && Office.context.requirements.isSetSupported(set, version));
 
@@ -859,7 +975,15 @@
         preset: preset.value,
         scope: scope.value,
         headingSizes: [1, 2, 3, 4].map(n => el('formatHeading' + n).value),
+        marginsBox: {
+          top: el('formatMarginTop').value,
+          bottom: el('formatMarginBottom').value,
+          left: el('formatMarginLeft').value,
+          right: el('formatMarginRight').value
+        },
         detectHeadings: el('formatDetectHeadings').checked,
+        formatHeaderFooter: headerFooter.checked,
+        footerPageNumber: el('formatPageNumber').checked,
         formatTables: el('formatTables').checked,
         formatImages: el('formatImages').checked,
         formatCaptions: el('formatCaptions').checked,
@@ -873,6 +997,14 @@
         const inputEl = el('formatHeading' + (index + 1));
         if (inputEl) inputEl.value = size;
       });
+      margins.checked = !!setting.defaultMargins;
+      headerFooter.checked = !!setting.formatHeaderFooter;
+      el('formatPageNumber').checked = !!setting.footerPageNumber;
+      const boxes = setting.marginsBox || { top: setting.marginCm, bottom: setting.marginCm, left: setting.marginCm, right: setting.marginCm };
+      el('formatMarginTop').value = boxes.top;
+      el('formatMarginBottom').value = boxes.bottom;
+      el('formatMarginLeft').value = boxes.left;
+      el('formatMarginRight').value = boxes.right;
     }
 
     function remember() {
@@ -883,6 +1015,9 @@
           ...saved,
           preset: preset.value,
           headingSizes: value.headingSizes,
+          marginsBox: value.marginsBox,
+          formatHeaderFooter: value.formatHeaderFooter,
+          footerPageNumber: value.footerPageNumber,
           detectHeadings: value.detectHeadings,
           formatTables: value.formatTables,
           formatImages: value.formatImages,
@@ -902,7 +1037,21 @@
         const headingLabel = Array.isArray(setting.headingFonts)
           ? `按预设分级别（${setting.headingFonts.join(' / ')}，${setting.headingSizes.join('/')} 磅）`
           : `${setting.headingFont}（${setting.headingSizes.join(' / ')} 磅）`;
-        el('formatSummary').textContent = `标题：${headingLabel}；表格：${tableStyleLabel}（${setting.tableFont} ${setting.tableSize}pt）；图片：≤${setting.imageMaxWidthCm}cm 等比缩放。`;
+        const footerLabel = setting.formatHeaderFooter
+          ? `；页面：A4 ${setting.pageSize}，页眉 ${setting.headerSize}pt，页脚 ${setting.footerSize}pt${setting.footerPageNumber ? '（自动页码）' : ''}`
+          : '';
+        el('formatSummary').textContent = `标题：${headingLabel}；表格：${tableStyleLabel}（${setting.tableFont} ${setting.tableSize}pt）；图片：≤${setting.imageMaxWidthCm}cm 等比缩放${footerLabel}。`;
+        el('formatPreviewPage').textContent = setting.pageSize || 'A4';
+        if (setting.margins) {
+          const box = setting.marginsBox || { top: setting.marginCm, bottom: setting.marginCm, left: setting.marginCm, right: setting.marginCm };
+          el('formatPreviewMargins').textContent = `边距 上${box.top} / 下${box.bottom} / 左${box.left} / 右${box.right}cm`;
+        } else {
+          el('formatPreviewMargins').textContent = '保留原页边距';
+        }
+        el('formatPreviewHeader').textContent = setting.formatHeaderFooter
+          ? `页眉页脚 · LOGO${setting.footerPageNumber ? '/页码' : ''}`
+          : '页眉关闭';
+        el('formatPreviewHeader').classList.toggle('accent', setting.formatHeaderFooter);
 
         const heading = el('formatSampleHeading');
         const body = el('formatSampleBody');
@@ -911,7 +1060,7 @@
         const h1Font = (Array.isArray(setting.headingFonts) && setting.headingFonts[0]) || setting.headingFont;
         heading.style.fontFamily = h1Font;
         heading.style.fontSize = Math.min(setting.headingSizes[0], 18) + 'px';
-        heading.style.textAlign = setting.centerH1 ? 'center' : 'left';
+        heading.style.textAlign = (setting.headingAlignments && setting.headingAlignments[0] === 'Centered') || setting.centerH1 ? 'center' : 'left';
         heading.style.fontWeight = (Array.isArray(setting.headingBolds) && setting.headingBolds[0] === false) ? '600' : '700';
         body.style.fontFamily = setting.font;
         body.style.fontSize = Math.min(Math.max(setting.size, 11), 15) + 'px';
@@ -958,14 +1107,24 @@
       const marginReady = supports('WordApiDesktop', '1.3') && scope.value === 'document';
       margins.disabled = !marginReady || formattingBusy;
       if (!marginReady) margins.checked = false;
-      el('formatMarginCm').disabled = !marginReady || !margins.checked || formattingBusy;
+      for (const id of ['formatMarginTop', 'formatMarginBottom', 'formatMarginLeft', 'formatMarginRight', 'formatHeaderDistance', 'formatFooterDistance']) {
+        el(id).disabled = !marginReady || !margins.checked || formattingBusy;
+      }
+      const pageNumberReady = supports('WordApi', '1.5');
+      headerFooter.disabled = !marginReady || formattingBusy;
+      if (!marginReady) headerFooter.checked = false;
+      for (const id of ['formatHeaderText', 'formatHeaderFont', 'formatHeaderSize', 'formatFooterLeft', 'formatFooterRight', 'formatFooterFont', 'formatFooterSize']) {
+        el(id).disabled = !headerFooter.checked || formattingBusy;
+      }
+      el('formatPageNumber').disabled = !marginReady || !headerFooter.checked || formattingBusy;
+      if (!pageNumberReady) el('formatPageNumber').checked = false;
       const activePreset = WordFormatting.PRESETS[preset.value];
       const boxNote = activePreset && activePreset.marginsBox
-        ? `（当前公文预设按上 ${activePreset.marginsBox.top} / 下 ${activePreset.marginsBox.bottom} / 左 ${activePreset.marginsBox.left} / 右 ${activePreset.marginsBox.right} cm 应用）`
+        ? `（纵向按上 ${activePreset.marginsBox.top} / 下 ${activePreset.marginsBox.bottom} / 左 ${activePreset.marginsBox.left} / 右 ${activePreset.marginsBox.right} cm${activePreset.landscapeMarginsBox ? `；横向按上 ${activePreset.landscapeMarginsBox.top} / 下 ${activePreset.landscapeMarginsBox.bottom} / 左 ${activePreset.landscapeMarginsBox.left} / 右 ${activePreset.landscapeMarginsBox.right} cm` : ''}）`
         : '';
       el('formatMarginHint').textContent = marginReady
-        ? '页边距将应用于全部文档分节，纸张方向与页眉页脚保持不变' + boxNote + '。'
-        : '页边距调整需要桌面版 Word 且应用范围为整篇文档' + boxNote + '。';
+        ? '统一为 A4，保留各分节横向/纵向方向，并应用四边距与页眉页脚距' + boxNote + '。'
+        : '页面设置需要桌面版 Word 且应用范围为整篇文档' + boxNote + '。';
       if (ready && status.textContent.includes('请在 Word')) {
         message('已连接 Word，点击「一键排版全文」即可统一排版。');
       }
@@ -1003,9 +1162,9 @@
         panel.appendChild(list);
       }
 
-      if (result.sections) {
+      if (result.sections || result.headers || result.footers) {
         const note = document.createElement('p');
-        note.textContent = `预计统一 ${result.sections} 个分节的页边距。`;
+        note.textContent = `页面：${result.sections} 个分节；将写入页眉 ${result.headers || 0} 个、页脚 ${result.footers || 0} 个。`;
         panel.appendChild(note);
       }
       if (Array.isArray(result.warnings) && result.warnings.length) {
@@ -1052,6 +1211,7 @@
             if (result.captions) parts.push(`题注 ${result.captions}`);
             if (result.tables) parts.push(`表格 ${result.tables} 个`);
             if (result.images) parts.push(`图片 ${result.images} 张${result.resizedImages ? `（限宽 ${result.resizedImages}）` : ''}`);
+            if (result.headers || result.footers) parts.push(`页眉页脚 ${Math.max(result.headers, result.footers)} 组`);
             message(`已完成排版：${parts.join('、')}，可在 Word 中 Ctrl+Z 撤销。`);
             showToast(`已排版 ${result.formatted} 个段落`);
           } else {
@@ -1109,6 +1269,12 @@
         }
         if (typeof saved.formatImages === 'boolean') {
           el('formatImages').checked = saved.formatImages;
+        }
+        if (typeof saved.formatHeaderFooter === 'boolean') {
+          headerFooter.checked = saved.formatHeaderFooter;
+        }
+        if (typeof saved.footerPageNumber === 'boolean') {
+          el('formatPageNumber').checked = saved.footerPageNumber;
         }
         if (typeof saved.formatCaptions === 'boolean') {
           el('formatCaptions').checked = saved.formatCaptions;
@@ -1413,18 +1579,24 @@
   // ==========================================
   // 通用 Toast 浮层提示
   // ==========================================
-  function showToast(msg) {
+  const TOAST_STYLES = {
+    info: { background: 'rgba(13, 13, 13, 0.9)', color: '#ffffff' },
+    warn: { background: 'rgba(146, 84, 8, 0.95)', color: '#ffffff' },
+    error: { background: 'rgba(153, 27, 27, 0.95)', color: '#ffffff' }
+  };
+
+  function showToast(msg, type = 'info', duration = 2400) {
     let toast = document.getElementById('appToast');
     if (!toast) {
       toast = document.createElement('div');
       toast.id = 'appToast';
+      toast.setAttribute('role', 'status');
+      toast.setAttribute('aria-live', 'polite');
       toast.style.cssText = `
         position: fixed;
         bottom: 18px;
         left: 50%;
         transform: translateX(-50%);
-        background: rgba(13, 13, 13, 0.9);
-        color: #ffffff;
         padding: 7px 14px;
         border-radius: 999px;
         font-size: 12px;
@@ -1433,18 +1605,20 @@
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
         transition: opacity 0.2s ease;
         pointer-events: none;
-        white-space: nowrap;
         max-width: calc(100vw - 24px);
-        overflow: hidden;
-        text-overflow: ellipsis;
+        text-align: center;
+        line-height: 1.45;
       `;
       document.body.appendChild(toast);
     }
+    const palette = TOAST_STYLES[type] || TOAST_STYLES.info;
+    toast.style.background = palette.background;
+    toast.style.color = palette.color;
     toast.textContent = msg;
     toast.style.opacity = '1';
     clearTimeout(toast._timer);
     toast._timer = setTimeout(() => {
       toast.style.opacity = '0';
-    }, 2400);
+    }, duration);
   }
 })();
