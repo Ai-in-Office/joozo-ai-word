@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成 JoozoAiWord 图标组（16/32/64/80/128）。
+"""生成 Joozo Ai 图标组（16/32/64/80/128）。
 
 标识：墨黑圆角方块 + 白色几何 J + 琥珀圆点。
 刻意避开 Kimi 的蓝色渐变与四角星，避免与 Moonshot 品牌资产近似。
@@ -115,7 +115,7 @@ def main():
             resized.save(out_path, format='PNG')
             print(f"  OK: {out_path} ({sz}x{sz})")
     else:
-        print("Generating default JoozoAiWord icon set...")
+        print("Generating default Joozo Ai icon set...")
         for sz in SIZES:
             icon = create_default_joozo_icon(sz)
             out_path = os.path.join(ASSETS_DIR, f'icon-{sz}.png')

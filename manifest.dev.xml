@@ -6,11 +6,11 @@
   xsi:type="TaskPaneApp">
 
   <Id>b94c8e71-4a32-4789-9a12-6f10a37f0002</Id>
-  <Version>1.0.0.1</Version>
+  <Version>1.0.0.2</Version>
   <ProviderName>Joozo</ProviderName>
   <DefaultLocale>zh-CN</DefaultLocale>
-  <DisplayName DefaultValue="JoozoAiWord (Dev)"/>
-  <Description DefaultValue="JoozoAiWord 智能文档助手（开发版）：深度文本润色、扩写、精简、全文校对与Diff差异对比，一键全文排版，一键智能替换或插入 Word。"/>
+  <DisplayName DefaultValue="Joozo Ai (Dev)"/>
+  <Description DefaultValue="Joozo Ai 智能文档助手（开发版）：深度文本润色、扩写、精简、全文校对与Diff差异对比，一键全文排版，一键智能替换或插入 Word。"/>
   <IconUrl DefaultValue="http://localhost:3000/assets/icon-32.png"/>
   <HighResolutionIconUrl DefaultValue="http://localhost:3000/assets/icon-80.png"/>
   <SupportUrl DefaultValue="http://localhost:3000/taskpane.html"/>
@@ -83,13 +83,13 @@
         <bt:Url id="Taskpane.Url" DefaultValue="http://localhost:3000/taskpane.html"/>
       </bt:Urls>
       <bt:ShortStrings>
-        <bt:String id="GetStarted.Title" DefaultValue="欢迎使用 JoozoAiWord (Dev)"/>
-        <bt:String id="JoozoWordGroup.Label" DefaultValue="JoozoAiWord"/>
-        <bt:String id="TaskpaneButton.Label" DefaultValue="JoozoAiWord"/>
+        <bt:String id="GetStarted.Title" DefaultValue="欢迎使用 Joozo Ai (Dev)"/>
+        <bt:String id="JoozoWordGroup.Label" DefaultValue="Joozo Ai"/>
+        <bt:String id="TaskpaneButton.Label" DefaultValue="Joozo Ai"/>
       </bt:ShortStrings>
       <bt:LongStrings>
-        <bt:String id="GetStarted.Description" DefaultValue="JoozoAiWord 提供文档深度写作、划词润色、全文分析、差异比对与一键全文排版能力。"/>
-        <bt:String id="TaskpaneButton.Tooltip" DefaultValue="打开 JoozoAiWord 智能侧边栏，支持划词润色、扩写、改写、结构大纲、全文校对、Diff 差异对比与一键全文排版。"/>
+        <bt:String id="GetStarted.Description" DefaultValue="Joozo Ai 提供文档深度写作、划词润色、全文分析、差异比对与一键全文排版能力。"/>
+        <bt:String id="TaskpaneButton.Tooltip" DefaultValue="打开 Joozo Ai 智能侧边栏，支持划词润色、扩写、改写、结构大纲、全文校对、Diff 差异对比与一键全文排版。"/>
       </bt:LongStrings>
     </Resources>
   </VersionOverrides>

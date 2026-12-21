@@ -29,5 +29,5 @@ const server = http.createServer(async (req, res) => {
     fs.createReadStream(file).pipe(res);
   } catch { res.status(404).end(); }
 });
-if (require.main === module) server.listen(process.env.PORT || 3000, '127.0.0.1', () => console.log('JoozoAiWord: http://localhost:' + (process.env.PORT || 3000)));
+if (require.main === module) server.listen(process.env.PORT || 3000, '127.0.0.1', () => console.log('Joozo Ai: http://localhost:' + (process.env.PORT || 3000)));
 module.exports = server;

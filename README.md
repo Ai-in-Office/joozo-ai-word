@@ -1,8 +1,8 @@
-# JoozoAiWord - 智能文档写作与长文分析助手
+# Joozo Ai - 智能文档写作与长文分析助手
 
 > 面向 Microsoft Word 的 AI 加载项：深度写作、划词润色、全文校对与 Diff 比对，并支持一键全文排版。可自由接入 Kimi（Moonshot）与 OpenAI 模型。
 
-> **命名说明**：本项目原名 `Kimi in Word`，现已更名为 **JoozoAiWord**，仓库与线上域名同步更换。旧版本保存在浏览器里的配置与排版偏好会自动迁移，无需重新填写。详见文末「更名后续」。
+> **命名说明**：本项目原名 `Kimi in Word`，现已更名为 **Joozo Ai**，仓库与线上域名同步更换。旧版本保存在浏览器里的配置与排版偏好会自动迁移，无需重新填写。详见文末「更名后续」。
 
 ---
 
@@ -75,7 +75,7 @@
    /Users/joozo/VibeCoding/Ai in Office/Kimi in Word/manifest.xml
    ```
    *(小提示：在 Mac 文件选择窗口中按 `Cmd + Shift + G` 粘贴上述路径即可快速选中)*
-5. 点击 **「上传」** 即可。Word 顶部功能区将出现 **「JoozoAiWord」** 按钮。
+5. 点击 **「上传」** 即可。Word 顶部功能区将出现 **「Joozo Ai」** 按钮。
 
 ---
 
@@ -89,7 +89,7 @@
    rm -rf ~/Library/Containers/com.microsoft.Word/Data/Library/Caches/com.microsoft.Word/*
    ```
 2. 按 **`Cmd + Q`** 彻底退出 Word 客户端，然后重新打开 Word；
-3. 打开任意文档，在顶部功能区 **「开始」 (Home)** 最右侧或 **「插入」 (Insert)** 中即可看到 **「JoozoAiWord」**。
+3. 打开任意文档，在顶部功能区 **「开始」 (Home)** 最右侧或 **「插入」 (Insert)** 中即可看到 **「Joozo Ai」**。
 
 ---
 
@@ -194,7 +194,7 @@ API 依据：[Word Paragraph](https://learn.microsoft.com/en-us/javascript/api/w
 
 ## 更名后续
 
-产品对外名称已改为 **JoozoAiWord**，代码、清单、界面与图标均已同步。仓库名与线上域名也已更换：
+产品对外名称已改为 **Joozo Ai**，代码、清单、界面与图标均已同步。仓库名与线上域名也已更换：
 
 | 项 | 现状 | 更换的影响 |
 | :--- | :--- | :--- |

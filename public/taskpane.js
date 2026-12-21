@@ -1,5 +1,5 @@
 /**
- * JoozoAiWord - 智能文档助手
+ * Joozo Ai - 智能文档助手
  * 参考 ChatGPT in Word 交互：专注「选中内容直接修改」与「一键全文排版」
  */
 

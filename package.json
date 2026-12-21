@@ -2,7 +2,7 @@
   "name": "joozo-ai-word",
   "version": "1.0.0",
   "private": true,
-  "description": "JoozoAiWord - Office Word AI 加载项：智能润色、扩写、改写、结构大纲、全文校对与 Diff 比对，一键全文排版，一键插入与替换 Word 文档",
+  "description": "Joozo Ai - Office Word AI 加载项：智能润色、扩写、改写、结构大纲、全文校对与 Diff 比对，一键全文排版，一键插入与替换 Word 文档",
   "scripts": {
     "dev": "node scripts/dev-server.js",
     "icons": "python3 scripts/generate-icons.py",
