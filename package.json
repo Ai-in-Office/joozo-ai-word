@@ -1,8 +1,8 @@
 {
-  "name": "kimi-in-word",
+  "name": "joozo-ai-word",
   "version": "1.0.0",
   "private": true,
-  "description": "Kimi in Word - 类似 Claude in Word 的 Office Word AI 插件：智能润色、扩写、改写、结构大纲、全文校对与Diff比对，一键插入与替换 Word 文档",
+  "description": "JoozoAiWord - Office Word AI 加载项：智能润色、扩写、改写、结构大纲、全文校对与 Diff 比对，一键全文排版，一键插入与替换 Word 文档",
   "scripts": {
     "dev": "node scripts/dev-server.js",
     "icons": "python3 scripts/generate-icons.py",
@@ -12,9 +12,10 @@
   "keywords": [
     "word-addin",
     "office-js",
+    "joozo",
     "kimi",
     "moonshot-ai",
-    "claude-in-word",
+    "openai",
     "ai-writing"
   ],
   "author": "Joozo",

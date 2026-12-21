@@ -1,76 +1,96 @@
 #!/usr/bin/env python3
+"""生成 JoozoAiWord 图标组（16/32/64/80/128）。
+
+标识：墨黑圆角方块 + 白色几何 J + 琥珀圆点。
+刻意避开 Kimi 的蓝色渐变与四角星，避免与 Moonshot 品牌资产近似。
+"""
+import math
 import os
 import sys
-import math
-from PIL import Image, ImageDraw, ImageFilter
+
+from PIL import Image, ImageDraw
 
 SIZES = [16, 32, 64, 80, 128]
 ASSETS_DIR = os.path.join(os.path.dirname(__file__), '..', 'public', 'assets')
 
-def create_default_kimi_icon(size=512):
+INK_TOP = (30, 30, 33)
+INK_BOTTOM = (13, 13, 15)
+PAPER = (255, 255, 255)
+AMBER = (245, 166, 35)
+
+
+def create_default_joozo_icon(size=512):
     scale = 4
-    canvas_size = size * scale
-    img = Image.new('RGBA', (canvas_size, canvas_size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
+    canvas = size * scale
+    img = Image.new('RGBA', (canvas, canvas), (0, 0, 0, 0))
 
-    pad = int(canvas_size * 0.05)
-    r = int(canvas_size * 0.22)
+    pad = int(canvas * 0.05)
+    radius = int(canvas * 0.23)
 
-    bg = Image.new('RGBA', (canvas_size, canvas_size), (0, 0, 0, 0))
+    bg = Image.new('RGBA', (canvas, canvas), (0, 0, 0, 0))
     bg_draw = ImageDraw.Draw(bg)
-    mask = Image.new('L', (canvas_size, canvas_size), 0)
-    mask_draw = ImageDraw.Draw(mask)
-    mask_draw.rounded_rectangle([pad, pad, canvas_size - pad, canvas_size - pad], radius=r, fill=255)
+    mask = Image.new('L', (canvas, canvas), 0)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        [pad, pad, canvas - pad, canvas - pad], radius=radius, fill=255
+    )
 
-    for y in range(canvas_size):
-        ratio = y / canvas_size
-        r_c = int(14 * (1 - ratio) + 24 * ratio)
-        g_c = int(24 * (1 - ratio) + 90 * ratio)
-        b_c = int(48 * (1 - ratio) + 189 * ratio)
-        bg_draw.line([(0, y), (canvas_size, y)], fill=(r_c, g_c, b_c, 255))
+    for y in range(canvas):
+        ratio = y / canvas
+        bg_draw.line(
+            [(0, y), (canvas, y)],
+            fill=(
+                int(INK_TOP[0] * (1 - ratio) + INK_BOTTOM[0] * ratio),
+                int(INK_TOP[1] * (1 - ratio) + INK_BOTTOM[1] * ratio),
+                int(INK_TOP[2] * (1 - ratio) + INK_BOTTOM[2] * ratio),
+                255,
+            ),
+        )
 
     img.paste(bg, (0, 0), mask)
     draw = ImageDraw.Draw(img)
-    draw.rounded_rectangle([pad, pad, canvas_size - pad, canvas_size - pad], radius=r, outline=(255, 255, 255, 45), width=int(scale * 3))
+    draw.rounded_rectangle(
+        [pad, pad, canvas - pad, canvas - pad],
+        radius=radius,
+        outline=(255, 255, 255, 40),
+        width=int(scale * 3),
+    )
 
-    cx, cy = canvas_size // 2, canvas_size // 2
+    s = float(canvas)
+    stroke = s * 0.125
+    half = stroke / 2
 
-    star_cx = int(cx + canvas_size * 0.04)
-    star_cy = int(cy - canvas_size * 0.03)
-    star_r = int(canvas_size * 0.27)
-    star_inner = int(canvas_size * 0.068)
-    points = []
-    for i in range(8):
-        angle = i * math.pi / 4
-        rad = star_r if i % 2 == 0 else star_inner
-        points.append((star_cx + rad * math.cos(angle - math.pi/2), star_cy + rad * math.sin(angle - math.pi/2)))
+    # 琥珀圆点：位于 J 左上方，兼作批注/光标意象
+    dot_cx, dot_cy, dot_r = s * 0.305, s * 0.315, s * 0.078
+    draw.ellipse(
+        [dot_cx - dot_r, dot_cy - dot_r, dot_cx + dot_r, dot_cy + dot_r],
+        fill=AMBER + (255,),
+    )
 
-    s2_cx = int(cx - canvas_size * 0.20)
-    s2_cy = int(cy + canvas_size * 0.19)
-    s2_r = int(canvas_size * 0.14)
-    s2_inner = int(canvas_size * 0.036)
-    s2_points = []
-    for i in range(8):
-        angle = i * math.pi / 4
-        rad = s2_r if i % 2 == 0 else s2_inner
-        s2_points.append((s2_cx + rad * math.cos(angle - math.pi/2), s2_cy + rad * math.sin(angle - math.pi/2)))
+    # J：一条连续笔画（竖笔 + 底部半圆钩），端点加圆头。
+    # 弧线用密集圆点叠加绘制，避免 PIL arc 的锯齿。
+    stem_cx = s * 0.615
+    stem_top = s * 0.275
+    hook_cy = s * 0.605
+    hook_r = s * 0.155
+    hook_cx = stem_cx - hook_r
 
-    s3_cx = int(cx + canvas_size * 0.24)
-    s3_cy = int(cy - canvas_size * 0.22)
-    s3_r = int(canvas_size * 0.08)
-    s3_inner = int(canvas_size * 0.02)
-    s3_points = []
-    for i in range(8):
-        angle = i * math.pi / 4
-        rad = s3_r if i % 2 == 0 else s3_inner
-        s3_points.append((s3_cx + rad * math.cos(angle - math.pi/2), s3_cy + rad * math.sin(angle - math.pi/2)))
+    draw.line(
+        [(stem_cx, stem_top), (stem_cx, hook_cy)],
+        fill=PAPER + (255,),
+        width=int(round(stroke)),
+    )
+    for (px, py) in ((stem_cx, stem_top), (stem_cx, hook_cy)):
+        draw.ellipse([px - half, py - half, px + half, py + half], fill=PAPER + (255,))
 
-    draw.polygon(s2_points, fill=(56, 189, 248, 230))
-    draw.polygon(s3_points, fill=(147, 197, 253, 200))
-    draw.polygon(points, fill=(255, 255, 255, 255))
+    steps = 720
+    for i in range(steps + 1):
+        theta = math.pi * i / steps  # 0 -> 180 度，自右向左经过底部
+        px = hook_cx + hook_r * math.cos(theta)
+        py = hook_cy + hook_r * math.sin(theta)
+        draw.ellipse([px - half, py - half, px + half, py + half], fill=PAPER + (255,))
 
-    final_img = img.resize((size, size), Image.Resampling.LANCZOS)
-    return final_img
+    return img.resize((size, size), Image.Resampling.LANCZOS)
+
 
 def process_custom_image(src_path):
     src = Image.open(src_path).convert('RGBA')
@@ -80,6 +100,7 @@ def process_custom_image(src_path):
     offset = ((side - w) // 2, (side - h) // 2)
     square_img.paste(src, offset)
     return square_img
+
 
 def main():
     os.makedirs(ASSETS_DIR, exist_ok=True)
@@ -94,14 +115,15 @@ def main():
             resized.save(out_path, format='PNG')
             print(f"  OK: {out_path} ({sz}x{sz})")
     else:
-        print("Generating default Kimi in Word icon set...")
+        print("Generating default JoozoAiWord icon set...")
         for sz in SIZES:
-            icon = create_default_kimi_icon(sz)
+            icon = create_default_joozo_icon(sz)
             out_path = os.path.join(ASSETS_DIR, f'icon-{sz}.png')
             icon.save(out_path, format='PNG')
             print(f"  OK: {out_path} ({sz}x{sz})")
 
     print("Finished.")
+
 
 if __name__ == '__main__':
     main()

@@ -7,10 +7,10 @@
 
   <Id>b94c8e71-4a32-4789-9a12-6f10a37f0002</Id>
   <Version>1.0.0.1</Version>
-  <ProviderName>Kimi AI</ProviderName>
+  <ProviderName>Joozo</ProviderName>
   <DefaultLocale>zh-CN</DefaultLocale>
-  <DisplayName DefaultValue="Kimi in Word (Dev)"/>
-  <Description DefaultValue="Kimi AI 智能文档助手：深度文本润色、扩写、精简、全文校对与Diff差异对比，一键智能替换或插入 Word。"/>
+  <DisplayName DefaultValue="JoozoAiWord (Dev)"/>
+  <Description DefaultValue="JoozoAiWord 智能文档助手（开发版）：深度文本润色、扩写、精简、全文校对与Diff差异对比，一键全文排版，一键智能替换或插入 Word。"/>
   <IconUrl DefaultValue="http://localhost:3000/assets/icon-32.png"/>
   <HighResolutionIconUrl DefaultValue="http://localhost:3000/assets/icon-80.png"/>
   <SupportUrl DefaultValue="http://localhost:3000/taskpane.html"/>
@@ -42,8 +42,8 @@
           <FunctionFile resid="Taskpane.Url"/>
           <ExtensionPoint xsi:type="PrimaryCommandSurface">
             <OfficeTab id="TabHome">
-              <Group id="KimiWordGroupHome">
-                <Label resid="KimiWordGroup.Label"/>
+              <Group id="JoozoWordGroupHome">
+                <Label resid="JoozoWordGroup.Label"/>
                 <Icon>
                   <bt:Image size="16" resid="Icon.16x16"/>
                   <bt:Image size="32" resid="Icon.32x32"/>
@@ -61,7 +61,7 @@
                     <bt:Image size="80" resid="Icon.80x80"/>
                   </Icon>
                   <Action xsi:type="ShowTaskpane">
-                    <TaskpaneId>KimiWordTaskpaneHome</TaskpaneId>
+                    <TaskpaneId>JoozoWordTaskpaneHome</TaskpaneId>
                     <SourceLocation resid="Taskpane.Url"/>
                   </Action>
                 </Control>
@@ -83,13 +83,13 @@
         <bt:Url id="Taskpane.Url" DefaultValue="http://localhost:3000/taskpane.html"/>
       </bt:Urls>
       <bt:ShortStrings>
-        <bt:String id="GetStarted.Title" DefaultValue="欢迎使用 Kimi in Word (Dev)"/>
-        <bt:String id="KimiWordGroup.Label" DefaultValue="Kimi AI"/>
-        <bt:String id="TaskpaneButton.Label" DefaultValue="Kimi 写作助手"/>
+        <bt:String id="GetStarted.Title" DefaultValue="欢迎使用 JoozoAiWord (Dev)"/>
+        <bt:String id="JoozoWordGroup.Label" DefaultValue="JoozoAiWord"/>
+        <bt:String id="TaskpaneButton.Label" DefaultValue="JoozoAiWord"/>
       </bt:ShortStrings>
       <bt:LongStrings>
-        <bt:String id="GetStarted.Description" DefaultValue="Kimi in Word 提供类似 Claude in Word 的文档深度写作、划词润色、全文分析与差异比对能力。"/>
-        <bt:String id="TaskpaneButton.Tooltip" DefaultValue="打开 Kimi in Word 智能侧边栏，支持划词润色、扩写、改写、结构大纲、全文校对与Diff差异对比。"/>
+        <bt:String id="GetStarted.Description" DefaultValue="JoozoAiWord 提供文档深度写作、划词润色、全文分析、差异比对与一键全文排版能力。"/>
+        <bt:String id="TaskpaneButton.Tooltip" DefaultValue="打开 JoozoAiWord 智能侧边栏，支持划词润色、扩写、改写、结构大纲、全文校对、Diff 差异对比与一键全文排版。"/>
       </bt:LongStrings>
     </Resources>
   </VersionOverrides>

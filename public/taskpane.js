@@ -1,5 +1,5 @@
 /**
- * Kimi in Word - 智能文档助手
+ * JoozoAiWord - 智能文档助手
  * 参考 ChatGPT in Word 交互：专注「选中内容直接修改」与「一键全文排版」
  */
 
@@ -9,7 +9,8 @@
   // ==========================================
   // 配置与本地存储
   // ==========================================
-  const STORAGE_KEY = 'kimi_in_word_config_v1';
+  const STORAGE_KEY = 'joozo_ai_word_config_v1';
+  const LEGACY_STORAGE_KEY = 'kimi_in_word_config_v1';
   const DEFAULT_CONFIG = {
     apiKey: '',
     provider: 'kimi',
@@ -67,7 +68,15 @@
 
   function loadConfig() {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      // 兼容旧版本（Kimi in Word）保存的配置，改名后不丢用户设置
+      let saved = localStorage.getItem(STORAGE_KEY);
+      if (!saved) {
+        const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+        if (legacy) {
+          saved = legacy;
+          localStorage.removeItem(LEGACY_STORAGE_KEY);
+        }
+      }
       if (saved) {
         config = { ...DEFAULT_CONFIG, ...JSON.parse(saved) };
         if (!config.rememberKey) {
@@ -771,7 +780,8 @@
     const margins = el('formatMargins');
     const status = el('formatStatus');
     const panel = el('formatInspection');
-    const preferenceKey = 'kimi_word_formatting_v1';
+    const preferenceKey = 'joozo_ai_word_formatting_v1';
+    const legacyPreferenceKey = 'kimi_word_formatting_v1';
     const fields = [
       ['formatFont', 'font'],
       ['formatSize', 'size'],
@@ -1041,7 +1051,13 @@
     populate(WordFormatting.PRESETS.business);
     syncPresetCards('business');
     try {
-      const saved = JSON.parse(localStorage.getItem(preferenceKey) || 'null');
+      // 兼容旧版本（Kimi in Word）保存的排版偏好
+      let raw = localStorage.getItem(preferenceKey);
+      if (!raw) {
+        raw = localStorage.getItem(legacyPreferenceKey);
+        if (raw) localStorage.removeItem(legacyPreferenceKey);
+      }
+      const saved = JSON.parse(raw || 'null');
       if (saved && WordFormatting.PRESETS[saved.preset]) {
         const valid = WordFormatting.options(saved);
         preset.value = saved.preset;

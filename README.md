@@ -1,6 +1,8 @@
-# Kimi in Word - 智能文档写作与长文分析助手
+# JoozoAiWord - 智能文档写作与长文分析助手
 
-> 类似 **Claude in Word** / **Microsoft Copilot** 的沉浸式 Office Word AI 加载项，深度集成 Moonshot AI (Kimi) 强大长文本与高水准中文写作能力。
+> 面向 Microsoft Word 的 AI 加载项：深度写作、划词润色、全文校对与 Diff 比对，并支持一键全文排版。可自由接入 Kimi（Moonshot）与 OpenAI 模型。
+
+> **命名说明**：本项目原名 `Kimi in Word`，现已更名为 **JoozoAiWord**。旧版本保存在浏览器里的配置与排版偏好会自动迁移，无需重新填写。域名与仓库地址暂未更换（见文末「更名后续」）。
 
 ---
 
@@ -73,7 +75,7 @@
    /Users/joozo/VibeCoding/Ai in Office/Kimi in Word/manifest.xml
    ```
    *(小提示：在 Mac 文件选择窗口中按 `Cmd + Shift + G` 粘贴上述路径即可快速选中)*
-5. 点击 **「上传」** 即可。Word 顶部功能区将出现 **「Kimi 写作助手」** 按钮。
+5. 点击 **「上传」** 即可。Word 顶部功能区将出现 **「JoozoAiWord」** 按钮。
 
 ---
 
@@ -87,7 +89,7 @@
    rm -rf ~/Library/Containers/com.microsoft.Word/Data/Library/Caches/com.microsoft.Word/*
    ```
 2. 按 **`Cmd + Q`** 彻底退出 Word 客户端，然后重新打开 Word；
-3. 打开任意文档，在顶部功能区 **「开始」 (Home)** 最右侧或 **「插入」 (Insert)** 中即可看到 **「Kimi 写作助手」**。
+3. 打开任意文档，在顶部功能区 **「开始」 (Home)** 最右侧或 **「插入」 (Insert)** 中即可看到 **「JoozoAiWord」**。
 
 ---
 
@@ -113,7 +115,7 @@ npm run dev
 ```bash
 npm run deploy
 # 或者
-vercel --prod --yes --name kimi-in-word --scope joozozhaos-projects
+vercel --prod --yes --name kimi-in-word --scope joozozhaos-projects  # 域名沿用旧项目名，见「更名后续」
 ```
 
 ---
@@ -187,3 +189,17 @@ API 依据：[Word Paragraph](https://learn.microsoft.com/en-us/javascript/api/w
 ### 简化排版界面
 
 排版页默认只显示方案选择、当前方案摘要及“一键排版”按钮。应用范围、字体、间距、标题格式、页边距、检查与示意统一收进默认折叠的“更多设置”。保留已有设置记忆；主按钮会明确显示排版全文或选区，摘要显示当前字体、字号、行距和范围。排版引擎及内容保护保持原有行为。
+
+---
+
+## 更名后续
+
+产品对外名称已改为 **JoozoAiWord**，代码、清单、界面与图标均已同步。以下外部标识符仍沿用旧名，暂未改动：
+
+| 项 | 现状 | 更换的影响 |
+| :--- | :--- | :--- |
+| 线上域名 | `kimi-in-word.vercel.app` | 需在 Vercel 绑定新域名，并更新 `manifest.xml` 里全部 8 处 URL；已安装的旧加载项需重新侧载 |
+| GitHub 仓库 | `Ai-in-Office/kimi-in-word` | 改名后仓库地址自动跳转，但 Vercel 的 Git 连接需要重新确认 |
+| 本地目录 | `Ai in Office/Kimi in Word` | 可随时重命名，不影响功能 |
+
+若要更换，可优先注册 `joozoaiword.com` / `joozoaiword.cn`（当前均未注册），在 Vercel 绑定自定义域名后把清单里的地址一并替换。
