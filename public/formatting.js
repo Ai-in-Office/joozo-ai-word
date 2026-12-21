@@ -240,7 +240,7 @@
   function classify(paragraph, settings) {
     if (!paragraph.text.trim()) return { skip: 'empty' };
     if (!paragraph.parentTableOrNullObject.isNullObject) return { skip: 'table' };
-    const customHeading = /(?:^|\s)([1-4])\s*级标题$/i.exec(paragraph.style || '');
+    const customHeading = /(?:^|[\s_])([1-4])\s*级标题(?:[\s_].*)?$/i.exec(paragraph.style || '');
     if (customHeading) return { kind: 'heading', level: Number(customHeading[1]) };
     const style = paragraph.styleBuiltIn || '';
     const heading = /^Heading([1-9])$/i.exec(style);

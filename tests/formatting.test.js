@@ -327,6 +327,7 @@ test('weinet preset recognizes the custom Chinese heading styles used by the sou
   assert.equal(formatting.classify(paragraph('二级标题', 'Normal', { style: '2 级标题' }), {}).level, 2);
   assert.equal(formatting.classify(paragraph('三级标题', 'Normal', { style: '3 级标题' }), {}).level, 3);
   assert.equal(formatting.classify(paragraph('四级标题', 'Normal', { style: '4 级标题' }), {}).level, 4);
+  assert.equal(formatting.classify(paragraph('项目服务方案', 'Normal', { style: '1 级标题', isListItem: true }), {}).level, 1);
 });
 test('weinet preset writes per-level spacing, section page size, header/footer table and embedded logo', async () => {
   const h = [paragraph('总述', 'Heading1'), paragraph('架构', 'Heading2'), paragraph('接口', 'Heading3'), paragraph('报文', 'Heading4')];
