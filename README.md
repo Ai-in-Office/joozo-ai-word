@@ -15,7 +15,7 @@
 | **生产环境 Manifest 清单** | [https://joozo-ai-word.vercel.app/manifest.xml](https://joozo-ai-word.vercel.app/manifest.xml) |
 | **AI 聊天与流式生成 API** | `https://joozo-ai-word.vercel.app/api/chat` |
 | **动态模型列表 API** | `https://joozo-ai-word.vercel.app/api/models` |
-| **本地项目根目录** | `/Users/joozo/VibeCoding/Ai in Office/Kimi in Word` |
+| **本地项目根目录** | `/Users/joozo/VibeCoding/Ai in Office/Joozo Ai Word` |
 
 ---
 
@@ -72,7 +72,7 @@
 3. 在弹出的「Office 加载项」窗口中，点击右上角的 **「管理我的加载项」** ➔ **「上传我的加载项」 (Upload My Add-in)**；
 4. 点击 **「浏览...」**，选择本项目目录下的清单文件：
    ```bash
-   /Users/joozo/VibeCoding/Ai in Office/Kimi in Word/manifest.xml
+   /Users/joozo/VibeCoding/Ai in Office/Joozo Ai Word/manifest.xml
    ```
    *(小提示：在 Mac 文件选择窗口中按 `Cmd + Shift + G` 粘贴上述路径即可快速选中)*
 5. 点击 **「上传」** 即可。Word 顶部功能区将出现 **「Joozo Ai」** 按钮。
@@ -85,7 +85,7 @@
 1. 打开 Mac 终端，运行以下命令确保清单文件就绪并刷新缓存：
    ```bash
    mkdir -p ~/Library/Containers/com.microsoft.Word/Data/Documents/wef
-   cp "/Users/joozo/VibeCoding/Ai in Office/Kimi in Word/manifest.xml" ~/Library/Containers/com.microsoft.Word/Data/Documents/wef/
+   cp "/Users/joozo/VibeCoding/Ai in Office/Joozo Ai Word/manifest.xml" ~/Library/Containers/com.microsoft.Word/Data/Documents/wef/
    rm -rf ~/Library/Containers/com.microsoft.Word/Data/Library/Caches/com.microsoft.Word/*
    ```
 2. 按 **`Cmd + Q`** 彻底退出 Word 客户端，然后重新打开 Word；
@@ -200,6 +200,6 @@ API 依据：[Word Paragraph](https://learn.microsoft.com/en-us/javascript/api/w
 | :--- | :--- | :--- |
 | 线上域名 | 已改为 `joozo-ai-word.vercel.app` | 旧域名 `kimi-in-word.vercel.app` 仍可访问并自动跳转；已安装的旧加载项需重新侧载 |
 | GitHub 仓库 | 已改为 `Ai-in-Office/joozo-ai-word` | 旧地址自动跳转 |
-| 本地目录 | `Ai in Office/Kimi in Word` | 可随时重命名，不影响功能 |
+| 本地目录 | `Ai in Office/Joozo Ai Word` | 已重命名，不影响功能 |
 
 如需独立域名，可注册 `joozoaiword.com` / `joozoaiword.cn`（当前均未注册），在 Vercel 绑定后把清单里的地址一并替换。
