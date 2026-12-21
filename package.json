@@ -5,7 +5,9 @@
   "description": "Kimi in Word - 类似 Claude in Word 的 Office Word AI 插件：智能润色、扩写、改写、结构大纲、全文校对与Diff比对，一键插入与替换 Word 文档",
   "scripts": {
     "dev": "node scripts/dev-server.js",
-    "deploy": "vercel --prod"
+    "icons": "python3 scripts/generate-icons.py",
+    "deploy": "vercel --prod",
+    "test": "node --test tests/*.test.js"
   },
   "keywords": [
     "word-addin",

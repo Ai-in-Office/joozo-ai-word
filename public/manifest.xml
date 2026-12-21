@@ -12,7 +12,7 @@
   <DisplayName DefaultValue="Kimi in Word"/>
   <Description DefaultValue="Kimi AI 智能文档助手：深度文本润色、扩写、精简、全文校对与Diff差异对比，一键智能替换或插入 Word。"/>
   <IconUrl DefaultValue="https://kimi-in-word.vercel.app/assets/icon-32.png"/>
-  <HighResolutionIconUrl DefaultValue="https://kimi-in-word.vercel.app/assets/icon-64.png"/>
+  <HighResolutionIconUrl DefaultValue="https://kimi-in-word.vercel.app/assets/icon-80.png"/>
   <SupportUrl DefaultValue="https://kimi-in-word.vercel.app/taskpane.html"/>
   <AppDomains>
     <AppDomain>https://kimi-in-word.vercel.app</AppDomain>
@@ -94,4 +94,3 @@
     </Resources>
   </VersionOverrides>
 </OfficeApp>
-

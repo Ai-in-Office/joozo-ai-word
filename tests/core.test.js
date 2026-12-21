@@ -1,0 +1,102 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const { resolve } = require('../lib/upstream');
+const context = { TextDecoder }; vm.createContext(context);
+vm.runInContext(fs.readFileSync('public/markdown.js', 'utf8'), context);
+vm.runInContext(fs.readFileSync('public/stream.js', 'utf8'), context);
+test('HTML input and code remain inert', () => {
+  const output = context.WordMarkdown.render('<img src=x onerror=alert(1)>\n\n```html\n<script>x</script>\n```');
+  assert.ok(!output.includes('<img')); assert.ok(!output.includes('<script>'));
+  assert.ok(output.includes('&lt;script&gt;'));
+});
+test('untrusted endpoints and mismatched providers are rejected', () => {
+  for (const baseUrl of ['http://127.0.0.1/v1', 'https://evil.test/v1', 'https://api.openai.com.evil.test/v1', 'https://api.moonshot.cn/v1?evil']) assert.throws(() => resolve({ baseUrl, apiKey: 'example' }));
+  assert.throws(() => resolve({ provider: 'openai', baseUrl: 'https://api.moonshot.cn/v1', apiKey: 'example' }));
+  assert.throws(() => resolve({ provider: 'gemini', baseUrl: 'https://api.deepseek.com/v1', apiKey: 'example' }));
+  assert.equal(resolve({ provider: 'openai', apiKey: 'example', model: 'selected-model' }).base, 'https://api.openai.com/v1');
+  const gemini = resolve({ provider: 'gemini', apiKey: 'g-key' });
+  assert.equal(gemini.base, 'https://generativelanguage.googleapis.com/v1beta/openai');
+  assert.equal(gemini.model, 'gemini-2.5-flash');
+  const deepseek = resolve({ provider: 'deepseek', apiKey: 'ds-key' });
+  assert.equal(deepseek.base, 'https://api.deepseek.com/v1');
+  assert.equal(deepseek.model, 'deepseek-chat');
+  assert.equal(resolve({ provider: 'qwen', apiKey: 'q-key' }).base, 'https://dashscope.aliyuncs.com/compatible-mode/v1');
+  assert.equal(resolve({ provider: 'zhipu', apiKey: 'z-key' }).base, 'https://open.bigmodel.cn/api/paas/v4');
+  assert.equal(resolve({ provider: 'siliconflow', apiKey: 's-key' }).base, 'https://api.siliconflow.cn/v1');
+  assert.equal(resolve({ provider: 'openrouter', apiKey: 'o-key' }).base, 'https://openrouter.ai/api/v1');
+  assert.equal(resolve({ provider: 'groq', apiKey: 'gr-key' }).base, 'https://api.groq.com/openai/v1');
+});
+function body(text) { const bytes = new TextEncoder().encode(text); return new ReadableStream({ start(controller) { for (const byte of bytes) controller.enqueue(Uint8Array.of(byte)); controller.close(); } }); }
+test('SSE survives byte boundaries and rejects interrupted output', async () => {
+  assert.equal(await context.WordStream.read(body('data: {"choices":[{"delta":{"content":"中文"}}]}\r\n\r\ndata: [DONE]\r\n\r\n'), 'kimi', () => {}), '中文');
+  await assert.rejects(context.WordStream.read(body('data: {"choices":[{"delta":{"content":"partial"}}]}\n\n'), 'kimi', () => {}));
+  assert.equal(await context.WordStream.read(body('data: {"type":"response.output_text.delta","delta":"ok"}\n\ndata: {"type":"response.completed"}\n\n'), 'openai', () => {}), 'ok');
+  await assert.rejects(context.WordStream.read(body('data: {"type":"response.incomplete"}\n\n'), 'openai', () => {}));
+});
+test('local routes work and private project files are inaccessible', async () => {
+  const server = require('../scripts/dev-server'); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    for (const route of ['/api/chat', '/api/models']) {
+      const res = await fetch(base + route, { method: 'POST', body: '{}' }); assert.equal(res.status, 400); assert.ok((await res.json()).error);
+    }
+    for (const route of ['/.git/config', '/package.json', '/api/chat.js', '/%2e%2e%2fpackage.json']) assert.equal((await fetch(base + route)).status, 404);
+    assert.equal((await fetch(base + '/taskpane.html')).status, 200);
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+vm.runInContext(fs.readFileSync('public/document-context.js', 'utf8'), context);
+test('retrieval can find relevant passages beyond the old 20k cutoff', () => {
+  const result = context.WordDocumentContext.retrieve(('无关内容'.repeat(800) + '\n').repeat(12) + '违约责任：赔偿上限为十万元', '违约责任赔偿上限', 3000);
+  assert.ok(result.text.includes('十万元')); assert.equal(result.complete, false); assert.ok(result.text.length < 3000);
+});
+// Extract the exact production function to exercise Word host safety without an Office installation.
+const source = fs.readFileSync('public/taskpane.js', 'utf8');
+const applySource = source.slice(source.indexOf('  async function applyAnchored'), source.indexOf('  async function wordReplaceSelection'));
+test('anchored write uses original range and refuses changed original', async () => {
+  let writes = 0;
+  const range = { text: 'original', load() {}, insertText(text) { writes++; assert.equal(text, 'revised'); } };
+  const host = { isWordReady: true, WordMarkdown: context.WordMarkdown, showToast() {}, Word: { InsertLocation: { replace: 'replace' }, run: async (bound, action) => { assert.equal(bound, range); await action({ sync: async () => {} }); } } };
+  vm.createContext(host); vm.runInContext(applySource, host);
+  await host.applyAnchored('revised', { range, expected: 'original' }); assert.equal(writes, 1);
+  range.text = 'user changed text';
+  await assert.rejects(host.applyAnchored('revised', { range, expected: 'original' })); assert.equal(writes, 1);
+});
+const directSource = source.slice(source.indexOf('  async function applyDirectEdit'), source.indexOf('  async function wordInsertAfterSelection'));
+test('direct edit replaces selection in place and undo restores original safely', async () => {
+  const makeRange = (text) => ({
+    text,
+    tracked: false,
+    load() {},
+    track() { this.tracked = true; },
+    untrack() { this.tracked = false; },
+    insertText(next) { return makeRange(next); }
+  });
+  const initialRange = makeRange('原始句子');
+  const host = {
+    isWordReady: true,
+    WordMarkdown: context.WordMarkdown,
+    editAnchor: initialRange,
+    resultAnchor: null,
+    undoState: null,
+    currentSelectionText: '原始句子',
+    releaseTrackedRange: async (r) => { r.untrack(); },
+    updateSelectionUI(t) { host.uiText = t; },
+    showToast() {},
+    Word: { InsertLocation: { replace: 'replace' }, run: async (_bound, action) => action({ sync: async () => {} }) }
+  };
+  vm.createContext(host);
+  vm.runInContext(directSource, host);
+  await host.applyDirectEdit('润色后的句子', { range: initialRange, expected: '原始句子' }, '原始句子', 'plain');
+  assert.equal(host.uiText, '润色后的句子');
+  assert.equal(host.undoState.originalText, '原始句子');
+  assert.equal(host.undoState.expectedAfter, '润色后的句子');
+  assert.equal(host.undoState.range.tracked, true);
+
+  const undone = await host.undoDirectEdit();
+  assert.equal(undone, true);
+  assert.equal(host.uiText, '原始句子');
+  assert.equal(host.undoState, null);
+  assert.equal(host.resultAnchor.expected, '原始句子');
+});

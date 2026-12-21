@@ -6,401 +6,588 @@
   <title>Kimi in Word</title>
   <!-- Office.js -->
   <script src="https://appsforoffice.microsoft.com/lib/1.1/hosted/office.js"></script>
-  <!-- Custom CSS -->
-  <link rel="stylesheet" href="taskpane.css">
+  <!-- Styles -->
+  <link rel="stylesheet" href="taskpane.css?v=20261220-richformat">
   <!-- Helpers -->
   <script src="diff.js"></script>
   <script src="markdown.js"></script>
+  <script src="stream.js"></script>
+  <script src="document-context.js"></script>
+  <script src="formatting.js?v=20261220-richformat"></script>
 </head>
 <body>
   <div id="app" class="app-container">
     <!-- Top Header -->
     <header class="app-header">
       <div class="brand">
-        <div class="logo-wrap">
-          <svg class="kimi-icon" viewBox="0 0 32 32" width="22" height="22" fill="none">
-            <rect width="32" height="32" rx="8" fill="#10a37f"/>
-            <path d="M9 16.5C9 12.3579 12.3579 9 16.5 9C20.6421 9 24 12.3579 24 16.5C24 20.6421 20.6421 24 16.5 24H9V16.5Z" fill="white"/>
-            <circle cx="16.5" cy="16.5" r="3.5" fill="#10a37f"/>
+        <div class="logo-wrap" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="22" height="22" fill="none">
+            <rect width="28" height="28" rx="7" fill="#0d0d0d"/>
+            <path d="M8.5 14.5C8.5 11.1863 11.1863 8.5 14.5 8.5C17.8137 8.5 20.5 11.1863 20.5 14.5C20.5 17.8137 17.8137 20.5 14.5 20.5H8.5V14.5Z" fill="#ffffff"/>
+            <circle cx="14.5" cy="14.5" r="2.75" fill="#10a37f"/>
           </svg>
         </div>
-        <div class="brand-text">
-          <span class="title">Kimi in Word</span>
-          <span class="badge-tag">AI 助手</span>
-        </div>
+        <span class="brand-title">Kimi in Word</span>
       </div>
-      <div class="header-status">
-        <span id="selectionBadge" class="status-badge ready">
+      <div class="header-actions">
+        <button id="btnStopGeneration" class="btn-stop" type="button" hidden>
+          <span class="stop-square" aria-hidden="true"></span>
+          <span>停止</span>
+        </button>
+        <span id="selectionBadge" class="status-pill ready" title="Word 连接与选区状态">
           <span class="dot"></span>
           <span class="badge-text">就绪</span>
         </span>
+        <button id="btnOpenSettings" class="icon-btn" type="button" title="模型与接口设置" aria-label="模型与接口设置">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="10" cy="10" r="2.6"/>
+            <path d="M16.2 12.2a1.3 1.3 0 0 0 .26 1.43l.05.05a1.58 1.58 0 1 1-2.23 2.23l-.05-.05a1.3 1.3 0 0 0-1.43-.26 1.3 1.3 0 0 0-.79 1.19v.14a1.58 1.58 0 1 1-3.16 0v-.07a1.3 1.3 0 0 0-.85-1.19 1.3 1.3 0 0 0-1.43.26l-.05.05a1.58 1.58 0 1 1-2.23-2.23l.05-.05a1.3 1.3 0 0 0 .26-1.43 1.3 1.3 0 0 0-1.19-.79h-.14a1.58 1.58 0 1 1 0-3.16h.07a1.3 1.3 0 0 0 1.19-.85 1.3 1.3 0 0 0-.26-1.43l-.05-.05a1.58 1.58 0 1 1 2.23-2.23l.05.05a1.3 1.3 0 0 0 1.43.26h.06a1.3 1.3 0 0 0 .79-1.19v-.14a1.58 1.58 0 1 1 3.16 0v.07a1.3 1.3 0 0 0 .79 1.19 1.3 1.3 0 0 0 1.43-.26l.05-.05a1.58 1.58 0 1 1 2.23 2.23l-.05.05a1.3 1.3 0 0 0-.26 1.43v.06a1.3 1.3 0 0 0 1.19.79h.14a1.58 1.58 0 1 1 0 3.16h-.07a1.3 1.3 0 0 0-1.19.79Z"/>
+          </svg>
+        </button>
       </div>
     </header>
 
-    <!-- Navigation Tabs -->
-    <nav class="nav-tabs">
-      <button class="nav-tab active" data-tab="tab-selection">
-        <span class="tab-icon">✍️</span>
-        <span class="tab-title">划词精炼</span>
+    <!-- Primary 2-Feature Segmented Nav -->
+    <nav id="primaryNav" class="nav-segmented" aria-label="核心功能">
+      <button class="nav-tab active" type="button" data-tab="tab-selection">
+        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M13.5 3.5a2.12 2.12 0 1 1 3 3L7 16l-4 1 1-4 9.5-9.5Z"/>
+        </svg>
+        <span>选中修改</span>
       </button>
-      <button class="nav-tab" data-tab="tab-document">
-        <span class="tab-icon">📑</span>
-        <span class="tab-title">全文处理</span>
-      </button>
-      <button class="nav-tab" data-tab="tab-chat">
-        <span class="tab-icon">💬</span>
-        <span class="tab-title">智能对话</span>
-      </button>
-      <button class="nav-tab" data-tab="tab-settings">
-        <span class="tab-icon">⚙️</span>
-        <span class="tab-title">设置</span>
+      <button class="nav-tab" type="button" data-tab="tab-formatting">
+        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 5h14M3 9h10M3 13h14M3 17h8"/>
+        </svg>
+        <span>一键排版</span>
       </button>
     </nav>
 
-    <!-- Main Content Panels -->
+    <!-- Main Content -->
     <main class="app-main">
-      <!-- Panel 1: 划词精炼 -->
+      <!-- ====================================================
+           Panel 1: 选中内容直接修改 (ChatGPT in Word Style)
+           ==================================================== -->
       <section id="tab-selection" class="tab-panel active">
-        <!-- 选中文本卡片 -->
-        <div class="card selection-box">
+        <!-- Selection Context Card -->
+        <div class="surface-card selection-box">
           <div class="card-header">
-            <span class="card-label">📝 Word 当前选中内容</span>
-            <div class="card-tools">
-              <span id="selectionCharCount" class="char-count">0 字</span>
-              <button id="btnRefreshSelection" class="btn-icon" title="从文档重新抓取选区">🔄</button>
+            <div class="card-title-group">
+              <span class="card-label">Word 当前选中</span>
+              <span id="selectionCharCount" class="count-pill">0 字</span>
             </div>
-          </div>
-          <div class="card-body">
-            <textarea id="selectionText" placeholder="在 Word 文档中选中任意文字，这里将自动捕获；也可直接在此粘贴输入..." rows="4"></textarea>
-          </div>
-        </div>
-
-        <!-- 快捷动作网格 -->
-        <div class="actions-section">
-          <div class="section-title">⚡ 智能重构与精炼</div>
-          <div class="actions-grid">
-            <button class="action-btn" data-action="polish">
-              <span class="act-icon">💎</span>
-              <span class="act-name">智能润色</span>
-              <span class="act-desc">优化文笔与通顺度</span>
-            </button>
-            <button class="action-btn" data-action="humanize">
-              <span class="act-icon">👤</span>
-              <span class="act-name">去 AI 味</span>
-              <span class="act-desc">消除套话，自然流畅</span>
-            </button>
-            <button class="action-btn" data-action="expand">
-              <span class="act-icon">📈</span>
-              <span class="act-name">深度扩写</span>
-              <span class="act-desc">展开论证与细节</span>
-            </button>
-            <button class="action-btn" data-action="shorten">
-              <span class="act-icon">📉</span>
-              <span class="act-name">精简浓缩</span>
-              <span class="act-desc">提炼要点，压缩篇幅</span>
-            </button>
-            <button class="action-btn" data-action="proofread">
-              <span class="act-icon">🔍</span>
-              <span class="act-name">语法纠错</span>
-              <span class="act-desc">查找错别字与语病</span>
-            </button>
-            <button class="action-btn" data-action="translate">
-              <span class="act-icon">🌐</span>
-              <span class="act-name">地道翻译</span>
-              <span class="act-desc">中英双向信达雅</span>
+            <button id="btnRefreshSelection" class="icon-btn-sm" type="button" title="重新读取 Word 选区" aria-label="重新读取 Word 选区">
+              <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M16.5 10a6.5 6.5 0 1 1-1.6-4.27"/>
+                <path d="M16.5 3.8v3.4h-3.4"/>
+              </svg>
             </button>
           </div>
-
-          <!-- 语气选择栏 -->
-          <div class="tone-bar">
-            <span class="tone-label">🎭 语气风格:</span>
-            <select id="toneSelect" class="select-sm">
-              <option value="keep">保持原风格</option>
-              <option value="business">💼 商务正式</option>
-              <option value="academic">🎓 学术规范</option>
-              <option value="executive">👔 高管汇报</option>
-              <option value="official">🏛️ 机关公文</option>
-              <option value="casual">☕ 亲切通俗</option>
-              <option value="persuasive">🔥 极具说服力</option>
-            </select>
-          </div>
-
-          <!-- 自定义指令 -->
-          <div class="custom-prompt-wrap">
-            <input type="text" id="customPromptInput" placeholder="💡 或输入自定义指令（例如：改成 3 点要点汇报）..." />
-            <button id="btnRunCustomPrompt" class="btn-primary-sm">执行</button>
+          <div class="card-body compact">
+            <textarea id="selectionText" rows="3" placeholder="在 Word 中划选任意文字，此处自动同步；也可直接粘贴文字体验…"></textarea>
           </div>
         </div>
 
-        <!-- 处理中 Loading -->
-        <div id="selectionLoading" class="loading-state" style="display:none;">
-          <div class="spinner"></div>
-          <span class="loading-text">Kimi 正在深度思考与改写中...</span>
+        <!-- Direct Modify Toggle -->
+        <div class="direct-mode-bar">
+          <label class="switch-row" for="toggleDirectApply">
+            <span class="switch-copy">
+              <span class="switch-title">生成后直接修改文档</span>
+              <span class="switch-desc">自动替换选中文字，支持一键撤销</span>
+            </span>
+            <span class="switch-control">
+              <input type="checkbox" id="toggleDirectApply" checked>
+              <span class="switch-track"></span>
+            </span>
+          </label>
         </div>
 
-        <!-- 改写结果展示卡片 -->
-        <div id="selectionResultCard" class="card result-card" style="display:none;">
-          <div class="card-header">
-            <div class="mode-toggles">
-              <button id="btnViewResult" class="toggle-btn active">✨ 结果</button>
-              <button id="btnViewDiff" class="toggle-btn">🔍 Diff 对比</button>
+        <!-- ChatGPT-style Prompt Composer -->
+        <div class="composer-card">
+          <textarea id="customPromptInput" rows="2" placeholder="告诉 AI 如何修改这段内容（例如：改得更精炼、改成三点要点、翻译成地道英文）…"></textarea>
+          <div class="composer-footer">
+            <div class="composer-left">
+              <select id="toneSelect" class="tone-pill-select" aria-label="语气风格">
+                <option value="keep">语气：保持原样</option>
+                <option value="business">商务正式</option>
+                <option value="executive">高管汇报</option>
+                <option value="academic">学术规范</option>
+                <option value="official">机关公文</option>
+                <option value="casual">亲切通俗</option>
+                <option value="persuasive">更具说服力</option>
+              </select>
             </div>
-            <div class="card-tools">
-              <button id="btnCopyResult" class="btn-text-sm">📋 复制</button>
-              <button id="btnRegenerate" class="btn-text-sm">🔁 重新生成</button>
-            </div>
-          </div>
-          <div class="card-body">
-            <div id="resultRenderView" class="result-content markdown-body"></div>
-            <div id="resultDiffView" class="result-content diff-body" style="display:none;"></div>
-          </div>
-          <!-- 底部吸底操作栏 -->
-          <div class="card-footer">
-            <button id="btnReplaceSelection" class="btn-action btn-replace">
-              <span class="icon">🔄</span> 替换 Word 选中文字
-            </button>
-            <button id="btnInsertAfterSelection" class="btn-action btn-insert-after">
-              <span class="icon">⬇️</span> 在下方插入
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <!-- Panel 2: 全文处理 -->
-      <section id="tab-document" class="tab-panel">
-        <!-- 文档信息卡片 -->
-        <div class="card doc-info-card">
-          <div class="card-header">
-            <span class="card-label">📑 当前 Word 文档概览</span>
-            <button id="btnFetchDocFull" class="btn-text-sm">🔄 重新抓取全文</button>
-          </div>
-          <div class="doc-stats">
-            <div class="stat-item">
-              <span class="stat-num" id="docTotalChars">--</span>
-              <span class="stat-desc">总字数</span>
-            </div>
-            <div class="stat-item">
-              <span class="stat-num" id="docTotalParas">--</span>
-              <span class="stat-desc">段落数</span>
-            </div>
-            <div class="stat-item">
-              <span class="stat-num" id="docContextStatus">未加载</span>
-              <span class="stat-desc">长文本就绪</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- 全文功能按钮 -->
-        <div class="doc-actions-section">
-          <div class="section-title">📊 全文分析与长文工具</div>
-          <div class="doc-action-list">
-            <button class="doc-tool-btn" data-doc-action="summary">
-              <span class="tool-icon">📌</span>
-              <div class="tool-info">
-                <span class="tool-name">生成执行摘要 (Executive Summary)</span>
-                <span class="tool-desc">一键提取核心要点、关键结论与行动项</span>
-              </div>
-            </button>
-            <button class="doc-tool-btn" data-doc-action="outline">
-              <span class="tool-icon">🗂️</span>
-              <div class="tool-info">
-                <span class="tool-name">梳理结构大纲与逻辑脉络</span>
-                <span class="tool-desc">提取章节层级、审视各段承接关系</span>
-              </div>
-            </button>
-            <button class="doc-tool-btn" data-doc-action="proofread-full">
-              <span class="tool-icon">🩺</span>
-              <div class="tool-info">
-                <span class="tool-name">全文深度校对与纠错报告</span>
-                <span class="tool-desc">排查错别字、标点误用与逻辑语病</span>
-              </div>
-            </button>
-            <button class="doc-tool-btn" data-doc-action="improve-structure">
-              <span class="tool-icon">💡</span>
-              <div class="tool-info">
-                <span class="tool-name">文档结构与表达优化建议</span>
-                <span class="tool-desc">从可读性、论证深度提供修改建议</span>
-              </div>
-            </button>
-          </div>
-        </div>
-
-        <!-- 长文问答 -->
-        <div class="doc-qa-section">
-          <div class="section-title">❓ 基于全文智能问答</div>
-          <div class="qa-input-wrap">
-            <textarea id="docQaInput" placeholder="输入关于本文档的问题（例如：合同中的违约责任如何界定？本文的核心论点是什么？）" rows="2"></textarea>
-            <button id="btnRunDocQa" class="btn-primary">提问 Kimi</button>
-          </div>
-        </div>
-
-        <!-- 全文处理中 -->
-        <div id="docLoading" class="loading-state" style="display:none;">
-          <div class="spinner"></div>
-          <span class="loading-text">Kimi 正在深度研读全文并生成分析报告...</span>
-        </div>
-
-        <!-- 全文结果卡片 -->
-        <div id="docResultCard" class="card result-card" style="display:none;">
-          <div class="card-header">
-            <span id="docResultTitle" class="card-label">📊 分析报告</span>
-            <div class="card-tools">
-              <button id="btnCopyDocResult" class="btn-text-sm">📋 复制</button>
-            </div>
-          </div>
-          <div class="card-body">
-            <div id="docResultContent" class="result-content markdown-body"></div>
-          </div>
-          <div class="card-footer wrap-buttons">
-            <button id="btnInsertDocStart" class="btn-action btn-secondary-act">
-              <span>➕ 插入到文档开头 (如前言/摘要)</span>
-            </button>
-            <button id="btnInsertDocEnd" class="btn-action btn-primary-act">
-              <span>➕ 追加到文档末尾 (如结语/报告)</span>
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <!-- Panel 3: 智能对话 -->
-      <section id="tab-chat" class="tab-panel">
-        <!-- 顶部上下文指示与快捷模板 -->
-        <div class="chat-header-bar">
-          <div class="context-toggles">
-            <label class="checkbox-label">
-              <input type="checkbox" id="chatIncludeSelection" checked>
-              <span>附带当前选中文字</span>
-            </label>
-            <label class="checkbox-label">
-              <input type="checkbox" id="chatIncludeFullDoc">
-              <span>附带全文背景</span>
-            </label>
-          </div>
-          <button id="btnClearChat" class="btn-text-sm text-danger" title="清空对话">🗑️ 清空</button>
-        </div>
-
-        <!-- 常用创作模板气泡 -->
-        <div class="prompt-chips">
-          <button class="chip" data-prompt="请帮我把这段内容起草为一份正式的商务合作公函">📜 商务公函</button>
-          <button class="chip" data-prompt="根据这段内容，生成一份本周工作周报与下周计划">📝 工作周报</button>
-          <button class="chip" data-prompt="请草拟一份规范的保密协议(NDA)关键条款">🤝 保密协议</button>
-          <button class="chip" data-prompt="请将这段内容改写为一篇吸引人的产品发布新闻通稿">📢 新闻通稿</button>
-          <button class="chip" data-prompt="请为这个主题设计一份清晰的演讲大纲与讲稿要点">🎤 演讲大纲</button>
-        </div>
-
-        <!-- 消息列表 -->
-        <div id="chatMessages" class="chat-messages">
-          <div class="chat-msg assistant welcome">
-            <div class="msg-avatar">K</div>
-            <div class="msg-bubble">
-              <p>你好！我是 <strong>Kimi in Word</strong>。我可以帮你：</p>
-              <ul>
-                <li><strong>划词精炼</strong>：选中文本一键润色、扩写、去 AI 味、地道翻译；</li>
-                <li><strong>全文处理</strong>：提取大纲、生成执行摘要、全面校对排查；</li>
-                <li><strong>协同起草</strong>：直接在下方对话，生成内容一键格式化插入 Word！</li>
-              </ul>
-              <p class="tip-text">💡 选中文档任意段落，点击上方功能即可快速体验。</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- 聊天输入框 -->
-        <div class="chat-input-container">
-          <textarea id="chatInput" placeholder="输入你想让 Kimi 创作或解答的问题... (Enter 发送，Shift+Enter 换行)" rows="2"></textarea>
-          <div class="chat-input-tools">
-            <button id="btnSendChat" class="btn-send" title="发送">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
+            <button id="btnRunCustomPrompt" class="btn-send-circle" type="button" title="执行修改 (Enter)" aria-label="执行修改">
+              <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10 15.5V4.5M5.5 9 10 4.5 14.5 9"/>
               </svg>
             </button>
           </div>
         </div>
+
+        <!-- Quick Edit Action Pills -->
+        <div class="quick-actions-wrap">
+          <div class="quick-pills">
+            <button class="quick-pill action-btn" type="button" data-action="polish">润色优化</button>
+            <button class="quick-pill action-btn" type="button" data-action="shorten">精简浓缩</button>
+            <button class="quick-pill action-btn" type="button" data-action="expand">深度扩写</button>
+            <button class="quick-pill action-btn" type="button" data-action="proofread">语病纠错</button>
+            <button class="quick-pill action-btn" type="button" data-action="humanize">去 AI 味</button>
+            <button class="quick-pill action-btn" type="button" data-action="formal">更正式</button>
+            <button class="quick-pill action-btn" type="button" data-action="translate">中英翻译</button>
+          </div>
+          <div class="secondary-action-row">
+            <button id="btnReviewSelection" class="btn-subtle-link" type="button">逐条审阅修改建议</button>
+          </div>
+        </div>
+
+        <!-- Loading State -->
+        <div id="selectionLoading" class="loading-state" style="display:none;">
+          <div class="spinner"></div>
+          <span class="loading-text">正在生成修改内容…</span>
+        </div>
+
+        <!-- Granular Review Suggestions -->
+        <div id="reviewSuggestions" class="review-list" aria-live="polite"></div>
+
+        <!-- Result & Direct-Modify Feedback Card -->
+        <div id="selectionResultCard" class="surface-card result-card" style="display:none;">
+          <div id="directAppliedBanner" class="applied-banner" hidden>
+            <div class="applied-info">
+              <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4.5 10.5 8 14l7.5-8"/>
+              </svg>
+              <span>已直接修改 Word 选中内容</span>
+            </div>
+            <button id="btnUndoDirectApply" class="btn-undo-inline" type="button">撤销修改</button>
+          </div>
+
+          <div class="card-header">
+            <div class="mode-toggles">
+              <button id="btnViewResult" class="toggle-btn active" type="button">结果</button>
+              <button id="btnViewDiff" class="toggle-btn" type="button">对比 Diff</button>
+            </div>
+            <div class="card-tools">
+              <button id="btnCopyResult" class="btn-text-sm" type="button">复制</button>
+              <button id="btnRegenerate" class="btn-text-sm" type="button">重试</button>
+            </div>
+          </div>
+
+          <div class="card-body">
+            <div id="resultRenderView" class="result-content markdown-body"></div>
+            <div id="resultDiffView" class="result-content diff-body" style="display:none;"></div>
+          </div>
+
+          <div class="insert-format-bar">
+            <span class="format-bar-label">写入格式</span>
+            <div class="format-toggle-group" id="selectionFormatToggle">
+              <button type="button" class="format-pill-btn active" data-format="plain" title="纯文本：自动继承 Word 当前选区字体、字号与行距">匹配原格式</button>
+              <button type="button" class="format-pill-btn" data-format="rich" title="富文本：保留加粗、标题与列表">保留富文本</button>
+            </div>
+          </div>
+
+          <div id="selectionManualFooter" class="card-footer">
+            <button id="btnReplaceSelection" class="btn-primary-action" type="button">替换选中内容</button>
+            <button id="btnInsertAfterSelection" class="btn-secondary-action" type="button">下方插入</button>
+          </div>
+        </div>
       </section>
 
-      <!-- Panel 4: 设置 -->
-      <section id="tab-settings" class="tab-panel">
-        <div class="card settings-card">
-          <div class="card-header">
-            <span class="card-label">⚙️ Kimi API 模型与连接设置</span>
+      <!-- ====================================================
+           Panel 2: 一键全文排版
+           ==================================================== -->
+      <section id="tab-formatting" class="tab-panel">
+        <!-- Hidden select kept in sync with visual preset cards -->
+        <select id="formatPreset" hidden aria-hidden="true">
+          <option value="business">通用办公</option>
+          <option value="report">标准公文</option>
+          <option value="academic">学术论文</option>
+          <option value="proposal">方案 / 标书</option>
+          <option value="contract">合同 / 协议</option>
+          <option value="reading">简洁阅读</option>
+        </select>
+
+        <!-- Preset Cards -->
+        <div class="section-block">
+          <div class="section-label">选择排版方案</div>
+          <div class="preset-grid" id="formatPresetGrid" role="radiogroup" aria-label="排版方案">
+            <button type="button" class="preset-card active" data-preset="business" role="radio" aria-checked="true">
+              <div class="preset-card-top">
+                <span class="preset-name">通用办公</span>
+                <span class="preset-tag">推荐</span>
+              </div>
+              <div class="preset-meta">宋体12pt · 4级标题 · 网格表</div>
+            </button>
+            <button type="button" class="preset-card" data-preset="report" role="radio" aria-checked="false">
+              <div class="preset-card-top">
+                <span class="preset-name">标准公文</span>
+                <span class="preset-tag subtle">GB/T 9704</span>
+              </div>
+              <div class="preset-meta">仿宋16pt · 4级标准 · 黑框表</div>
+            </button>
+            <button type="button" class="preset-card" data-preset="academic" role="radio" aria-checked="false">
+              <div class="preset-card-top">
+                <span class="preset-name">学术论文</span>
+                <span class="preset-tag subtle">三线表</span>
+              </div>
+              <div class="preset-meta">宋体12pt · 4级标题 · 题注居中</div>
+            </button>
+            <button type="button" class="preset-card" data-preset="proposal" role="radio" aria-checked="false">
+              <div class="preset-card-top">
+                <span class="preset-name">方案 / 标书</span>
+                <span class="preset-tag subtle">商务蓝灰</span>
+              </div>
+              <div class="preset-meta">雅黑10.5pt · 4级标题 · 蓝灰表</div>
+            </button>
+            <button type="button" class="preset-card" data-preset="contract" role="radio" aria-checked="false">
+              <div class="preset-card-top">
+                <span class="preset-name">合同 / 协议</span>
+                <span class="preset-tag subtle">紧凑条文</span>
+              </div>
+              <div class="preset-meta">宋体11pt · 无缩进 · 黑白表</div>
+            </button>
+            <button type="button" class="preset-card" data-preset="reading" role="radio" aria-checked="false">
+              <div class="preset-card-top">
+                <span class="preset-name">简洁阅读</span>
+                <span class="preset-tag subtle">清爽</span>
+              </div>
+              <div class="preset-meta">雅黑11pt · 无缩进 · 横线表</div>
+            </button>
           </div>
+        </div>
+
+        <!-- Live Mini Paper Preview -->
+        <div class="surface-card preview-card">
+          <div class="card-header">
+            <span class="card-label">排版效果示意</span>
+            <span id="formatQuickSummary" class="meta-inline"></span>
+          </div>
+          <div class="preview-paper">
+            <div id="formatSampleHeading">一、项目推进计划</div>
+            <div id="formatSampleBody">统一全文 4 级标题、正文、表格与内联图片格式，保留文字与局部加粗颜色，自动保护目录。</div>
+            <table id="formatSampleTable" class="preview-mini-table" aria-hidden="true">
+              <thead>
+                <tr><th>指标项</th><th>目标值</th><th>状态</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>标题层级</td><td>1–4 级</td><td>已统一</td></tr>
+              </tbody>
+            </table>
+            <div id="formatSampleImage" class="preview-mini-image" aria-hidden="true">内联图片 · 等比限宽居中</div>
+          </div>
+        </div>
+
+        <!-- Smart Options + One-Click Primary CTA -->
+        <div class="surface-card format-action-card">
+          <div class="card-body formatting-form">
+            <div class="format-checks-grid">
+              <label class="formatting-check">
+                <input id="formatDetectHeadings" type="checkbox" checked>
+                <span>识别 1–4 级标题</span>
+              </label>
+              <label class="formatting-check">
+                <input id="formatTables" type="checkbox" checked>
+                <span>格式化表格</span>
+              </label>
+              <label class="formatting-check">
+                <input id="formatImages" type="checkbox" checked>
+                <span>格式化图片</span>
+              </label>
+              <label class="formatting-check">
+                <input id="formatMargins" type="checkbox" disabled>
+                <span>统一页边距</span>
+              </label>
+            </div>
+
+            <div class="format-cta-row">
+              <button id="btnApplyFormatting" class="btn-primary-action" type="button" disabled>一键排版全文</button>
+              <button id="btnInspectFormatting" class="btn-secondary-action" type="button" disabled>检查范围</button>
+            </div>
+
+            <p id="formatStatus" class="form-status" role="status" aria-live="polite">请在 Word 中打开插件后使用。</p>
+            <p class="form-hint">仅调整格式，不改动文字内容；自动跳过目录与嵌套表格，支持 Ctrl+Z 撤销。</p>
+            <div id="formatInspection" class="formatting-inspection" hidden aria-live="polite"></div>
+          </div>
+        </div>
+
+        <!-- Advanced Customization -->
+        <details id="formatAdvanced" class="surface-card formatting-advanced">
+          <summary>自定义排版参数</summary>
+          <div class="card-body formatting-form">
+            <div class="form-group">
+              <label for="formatScope">应用范围</label>
+              <select id="formatScope">
+                <option value="document">整篇文档正文</option>
+                <option value="selection">仅当前选区段落</option>
+              </select>
+            </div>
+
+            <div class="formatting-grid">
+              <div class="form-group">
+                <label for="formatFont">正文字体</label>
+                <select id="formatFont">
+                  <option>宋体</option>
+                  <option>仿宋</option>
+                  <option>楷体</option>
+                  <option>微软雅黑</option>
+                  <option>黑体</option>
+                  <option>等线</option>
+                  <option>Times New Roman</option>
+                  <option>Arial</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="formatSize">正文字号（磅）</label>
+                <input id="formatSize" type="number" min="8" max="36" step="0.5" value="12">
+              </div>
+              <div class="form-group">
+                <label for="formatLines">正文行距</label>
+                <select id="formatLines">
+                  <option value="1">单倍</option>
+                  <option value="1.25">1.25 倍</option>
+                  <option value="1.4">1.4 倍</option>
+                  <option value="1.5" selected>1.5 倍</option>
+                  <option value="1.81">1.81 倍（公文）</option>
+                  <option value="2">2 倍</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="formatIndent">首行缩进（字）</label>
+                <input id="formatIndent" type="number" min="0" max="4" step="0.5" value="2">
+              </div>
+              <div class="form-group">
+                <label for="formatBefore">段前（磅）</label>
+                <input id="formatBefore" type="number" min="0" max="36" value="0">
+              </div>
+              <div class="form-group">
+                <label for="formatAfter">段后（磅）</label>
+                <input id="formatAfter" type="number" min="0" max="36" value="6">
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="formatAlignment">正文对齐</label>
+              <select id="formatAlignment">
+                <option value="Justified">两端对齐</option>
+                <option value="Left">左对齐</option>
+                <option value="Centered">居中</option>
+                <option value="Right">右对齐</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="formatHeadingFont">标题字体（1–4 级）</label>
+              <select id="formatHeadingFont">
+                <option>黑体</option>
+                <option>宋体</option>
+                <option>仿宋</option>
+                <option>楷体</option>
+                <option>微软雅黑</option>
+                <option>等线</option>
+                <option>Times New Roman</option>
+                <option>Arial</option>
+              </select>
+            </div>
+
+            <div class="formatting-grid-4">
+              <div class="form-group">
+                <label for="formatHeading1">一级</label>
+                <input id="formatHeading1" type="number" min="8" max="48" step="0.5" value="18">
+              </div>
+              <div class="form-group">
+                <label for="formatHeading2">二级</label>
+                <input id="formatHeading2" type="number" min="8" max="48" step="0.5" value="16">
+              </div>
+              <div class="form-group">
+                <label for="formatHeading3">三级</label>
+                <input id="formatHeading3" type="number" min="8" max="48" step="0.5" value="14">
+              </div>
+              <div class="form-group">
+                <label for="formatHeading4">四级</label>
+                <input id="formatHeading4" type="number" min="8" max="48" step="0.5" value="12">
+              </div>
+            </div>
+
+            <div class="formatting-grid">
+              <div class="form-group">
+                <label for="formatTableStyle">表格样式</label>
+                <select id="formatTableStyle">
+                  <option value="grid">简约网格表</option>
+                  <option value="threeLine">学术三线表</option>
+                  <option value="clean">清爽横线表</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="formatTableHeaderBg">表头底色</label>
+                <select id="formatTableHeaderBg">
+                  <option value="">无底色</option>
+                  <option value="#F1F5F9">浅灰蓝</option>
+                  <option value="#F3F4F6">中性灰</option>
+                  <option value="#E8EEF5">商务淡蓝</option>
+                  <option value="#F8FAFC">极浅灰</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="formatTableFont">表格字体</label>
+                <select id="formatTableFont">
+                  <option>宋体</option>
+                  <option>仿宋</option>
+                  <option>楷体</option>
+                  <option>微软雅黑</option>
+                  <option>黑体</option>
+                  <option>等线</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="formatTableSize">表格字号（磅）</label>
+                <input id="formatTableSize" type="number" min="7" max="24" step="0.5" value="10.5">
+              </div>
+            </div>
+
+            <div class="formatting-grid">
+              <div class="form-group">
+                <label for="formatImageMaxWidth">图片限宽（cm）</label>
+                <input id="formatImageMaxWidth" type="number" min="4" max="18" step="0.5" value="14.5">
+              </div>
+              <div class="form-group">
+                <label for="formatImageAlignment">图片对齐</label>
+                <select id="formatImageAlignment">
+                  <option value="Centered">居中</option>
+                  <option value="Left">左对齐</option>
+                  <option value="Right">右对齐</option>
+                </select>
+              </div>
+            </div>
+
+            <label class="formatting-check">
+              <input id="formatCaptions" type="checkbox" checked>
+              <span>自动居中「图 1 / 表 1」题注并缩小字号</span>
+            </label>
+
+            <div class="form-group">
+              <label for="formatMarginCm">页边距（厘米）</label>
+              <input id="formatMarginCm" type="number" min="1" max="5" step="0.1" value="2.54" disabled>
+              <p id="formatMarginHint" class="form-hint">页边距需桌面 Word 支持，选区模式不可用。</p>
+            </div>
+
+            <p id="formatSummary" class="form-hint"></p>
+            <button id="btnResetFormatting" class="btn-secondary-action full-width" type="button">恢复当前方案默认值</button>
+          </div>
+        </details>
+      </section>
+
+      <!-- ====================================================
+           Panel 3: 设置 (通过顶部齿轮打开)
+           ==================================================== -->
+      <section id="tab-settings" class="tab-panel">
+        <div class="settings-top-bar">
+          <button id="btnCloseSettings" class="btn-back" type="button">
+            <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12.5 5 7.5 10l5 5"/>
+            </svg>
+            <span>返回</span>
+          </button>
+          <span class="settings-heading">模型与连接设置</span>
+        </div>
+
+        <div class="surface-card settings-card">
           <div class="card-body form-body">
+            <!-- Provider & Quick Endpoints -->
+            <div class="form-group">
+              <label for="settingProvider">模型服务商</label>
+              <select id="settingProvider">
+                <option value="kimi">Kimi (Moonshot / Coding)</option>
+                <option value="gemini">Google Gemini</option>
+                <option value="deepseek">DeepSeek</option>
+                <option value="openai">OpenAI (ChatGPT)</option>
+                <option value="qwen">通义千问 (Qwen)</option>
+                <option value="zhipu">智谱 GLM</option>
+                <option value="siliconflow">硅基流动 (SiliconFlow)</option>
+                <option value="openrouter">OpenRouter</option>
+                <option value="groq">Groq</option>
+              </select>
+              <div class="quick-endpoints">
+                <button type="button" class="btn-chip" id="btnSetMoonshot">Kimi 官方</button>
+                <button type="button" class="btn-chip" id="btnSetKimiCoding">Kimi Coding</button>
+                <button type="button" class="btn-chip" id="btnSetGemini">Gemini</button>
+                <button type="button" class="btn-chip" id="btnSetDeepSeek">DeepSeek</button>
+                <button type="button" class="btn-chip" id="btnSetOpenAI">OpenAI</button>
+              </div>
+            </div>
+
             <!-- API Key -->
             <div class="form-group">
-              <label for="settingApiKey">Kimi API Key <span class="required">*</span></label>
+              <label for="settingApiKey">API Key <span class="required">*</span></label>
               <div class="input-with-btn">
                 <input type="password" id="settingApiKey" placeholder="sk-..." autocomplete="off">
-                <button id="btnToggleApiKey" class="btn-icon" type="button" title="显示/隐藏">👁️</button>
+                <button id="btnToggleApiKey" class="icon-btn-sm" type="button" title="显示或隐藏密钥">显示</button>
               </div>
-              <p class="form-hint">
-                可在 <a href="https://platform.moonshot.cn/console/api-keys" target="_blank">Moonshot 开放平台</a> 获取，或使用 Kimi Code 订阅 Key（保存在本地浏览器）。
-              </p>
+              <label class="formatting-check" style="margin-top:6px;">
+                <input id="settingRememberKey" type="checkbox">
+                <span>在此设备记住密钥（默认仅当前会话有效）</span>
+              </label>
             </div>
 
             <!-- Base URL -->
             <div class="form-group">
               <label for="settingBaseUrl">接口地址 (Base URL)</label>
               <input type="text" id="settingBaseUrl" value="https://api.moonshot.cn/v1" placeholder="https://api.moonshot.cn/v1">
-              <div class="quick-endpoints">
-                <button type="button" class="btn-chip" id="btnSetMoonshot">官方默认 (moonshot.cn)</button>
-                <button type="button" class="btn-chip" id="btnSetKimiCoding">Kimi Coding (kimi.com/coding)</button>
-              </div>
             </div>
 
             <!-- Model -->
             <div class="form-group">
               <div class="slider-label">
                 <label for="settingModel">模型 (Model)</label>
-                <button type="button" class="btn-text-sm" id="btnFetchModels" style="color:var(--primary); font-weight:600;">🔄 自动获取模型</button>
+                <button type="button" class="btn-text-sm accent" id="btnFetchModels">获取模型列表</button>
               </div>
-              <select id="settingModel" class="select-full">
-                <option value="kimi-for-coding">kimi-for-coding (Kimi Code 专线)</option>
-                <option value="kimi-k2-0905-preview">kimi-k2-0905-preview (最新旗舰)</option>
-                <option value="moonshot-v1-8k">moonshot-v1-8k (8K)</option>
-                <option value="moonshot-v1-32k">moonshot-v1-32k (32K)</option>
-                <option value="moonshot-v1-128k">moonshot-v1-128k (128K 超长文档)</option>
-                <option value="custom">自定义模型名称...</option>
+              <select id="settingModel">
+                <option value="kimi-k2-0905-preview">kimi-k2-0905-preview</option>
+                <option value="kimi-for-coding">kimi-for-coding (Coding 专线)</option>
+                <option value="moonshot-v1-8k">moonshot-v1-8k</option>
+                <option value="moonshot-v1-32k">moonshot-v1-32k</option>
+                <option value="moonshot-v1-128k">moonshot-v1-128k</option>
+                <option value="custom">自定义模型名称…</option>
               </select>
-              <input type="text" id="settingCustomModel" placeholder="输入自定义模型名" style="display:none; margin-top:6px;">
+              <input type="text" id="settingCustomModel" placeholder="输入模型名称（如 gpt-4.1-mini）" style="display:none; margin-top:6px;">
             </div>
 
-            <!-- Temperature -->
+            <!-- Insert Mode -->
             <div class="form-group">
-              <div class="slider-label">
-                <label for="settingTemp">生成发散度 (Temperature)</label>
-                <span id="tempValue">0.3</span>
-              </div>
-              <input type="range" id="settingTemp" min="0" max="1" step="0.05" value="0.3">
-              <div class="slider-ticks">
-                <span>0.0 严谨准确</span>
-                <span>0.5 均衡</span>
-                <span>1.0 创意发散</span>
-              </div>
+              <label for="settingInsertMode">写回 Word 默认格式</label>
+              <select id="settingInsertMode">
+                <option value="plain">匹配原格式（推荐，继承当前字体字号行距）</option>
+                <option value="rich">保留富文本（保留加粗、标题与列表）</option>
+              </select>
             </div>
 
-            <!-- System Prompt -->
-            <div class="form-group">
-              <label for="settingSystemPrompt">全局 System Prompt (可选)</label>
-              <textarea id="settingSystemPrompt" rows="3" placeholder="你是一位世界顶级的中文文字写作大师和专业编辑..."></textarea>
-            </div>
+            <!-- Advanced Settings -->
+            <details class="settings-advanced">
+              <summary>高级选项（温度 / 访问令牌 / 提示词）</summary>
+              <div class="form-body" style="margin-top:10px;">
+                <div class="form-group">
+                  <div class="slider-label">
+                    <label for="settingTemp">生成温度 (Temperature)</label>
+                    <span id="tempValue">0.3</span>
+                  </div>
+                  <input type="range" id="settingTemp" min="0" max="1" step="0.05" value="0.3">
+                </div>
+                <div class="form-group">
+                  <label for="settingAccessToken">服务访问令牌（私有部署时填写）</label>
+                  <input id="settingAccessToken" type="password" autocomplete="off" placeholder="可选">
+                </div>
+                <div class="form-group">
+                  <label for="settingSystemPrompt">全局 System Prompt（可选）</label>
+                  <textarea id="settingSystemPrompt" rows="3" placeholder="你是一位专业的中文编辑与文档写作助手…"></textarea>
+                </div>
+              </div>
+            </details>
 
-            <!-- 操作按钮 -->
+            <!-- Save / Test -->
             <div class="form-actions">
-              <button id="btnTestConnection" class="btn-secondary">⚡ 测试连接</button>
-              <button id="btnSaveSettings" class="btn-primary">💾 保存设置</button>
+              <button id="btnTestConnection" class="btn-secondary-action" type="button">测试连接</button>
+              <button id="btnSaveSettings" class="btn-primary-action" type="button">保存设置</button>
             </div>
             <div id="settingsMsg" class="form-status" style="display:none;"></div>
-          </div>
-        </div>
-
-        <div class="card info-card">
-          <div class="card-header">
-            <span class="card-label">💡 使用提示</span>
-          </div>
-          <div class="card-body">
-            <ul class="help-list">
-              <li><strong>安全与隐私</strong>：API Key 仅保存在当前浏览器的 localStorage 中，所有请求直接或通过您自己的代理发送。</li>
-              <li><strong>Word 兼容性</strong>：支持 Office 365, Word 2016+, Word for Mac, Word on the Web。</li>
-            </ul>
           </div>
         </div>
       </section>
@@ -408,6 +595,6 @@
   </div>
 
   <!-- Main Logic JS -->
-  <script src="taskpane.js"></script>
+  <script src="taskpane.js?v=20261220-richformat"></script>
 </body>
 </html>

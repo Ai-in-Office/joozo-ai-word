@@ -12,7 +12,7 @@
   <DisplayName DefaultValue="Kimi in Word (Dev)"/>
   <Description DefaultValue="Kimi AI 智能文档助手：深度文本润色、扩写、精简、全文校对与Diff差异对比，一键智能替换或插入 Word。"/>
   <IconUrl DefaultValue="http://localhost:3000/assets/icon-32.png"/>
-  <HighResolutionIconUrl DefaultValue="http://localhost:3000/assets/icon-64.png"/>
+  <HighResolutionIconUrl DefaultValue="http://localhost:3000/assets/icon-80.png"/>
   <SupportUrl DefaultValue="http://localhost:3000/taskpane.html"/>
   <AppDomains>
     <AppDomain>http://localhost:3000</AppDomain>
@@ -94,4 +94,3 @@
     </Resources>
   </VersionOverrides>
 </OfficeApp>
-

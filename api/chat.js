@@ -1,108 +1,51 @@
-// Vercel Serverless Function: Kimi AI Word 助手代理
-// 智能自适应 Moonshot 开放平台 与 Kimi Coding 订阅专线
-
-const DEFAULT_BASE_URL = 'https://api.moonshot.cn/v1';
-const DEFAULT_MODEL = 'kimi-k2-0905-preview';
-
+const { fail, resolve, prepare, lifecycle } = require('../lib/upstream');
 module.exports = async (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-
-  if (req.method === 'OPTIONS') {
-    return res.status(204).end();
-  }
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed' });
-  }
-
+  let life;
   try {
-    const body = typeof req.body === 'object' && req.body ? req.body : JSON.parse(req.body || '{}');
-    const { messages, temperature, stream = true } = body;
-    let apiKey = (body.apiKey || process.env.MOONSHOT_API_KEY || '').trim();
-    let baseUrl = (typeof body.baseUrl === 'string' && body.baseUrl.startsWith('http'))
-      ? body.baseUrl.replace(/\/$/, '')
-      : (process.env.LLM_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, '');
-    let model = body.model || process.env.LLM_MODEL || DEFAULT_MODEL;
-
-    if (!Array.isArray(messages) || messages.length === 0) {
-      return res.status(400).json({ error: '缺少 messages 参数' });
+    const body = prepare(req, res);
+    const target = resolve(body);
+    const { messages, stream = true } = body;
+    if (!Array.isArray(messages) || !messages.length || messages.length > 100 || messages.some(m => !['system', 'user', 'assistant'].includes(m.role) || typeof m.content !== 'string')) throw fail('messages 格式无效或对话过长，请清空后重试');
+    let payload;
+    if (target.provider === 'openai') {
+      payload = { model: target.model, input: messages, stream: !!stream, store: false };
+      if (body.review) payload.text = { format: { type: 'json_schema', name: 'editing_review', strict: true, schema: {
+        type: 'object', additionalProperties: false, required: ['suggestions'], properties: { suggestions: { type: 'array', items: {
+          type: 'object', additionalProperties: false, required: ['original', 'replacement', 'reason'], properties: {
+            original: { type: 'string' }, replacement: { type: 'string' }, reason: { type: 'string' }
+          }
+        } } }
+      } } };
+    } else {
+      payload = { model: target.model, messages, stream: !!stream };
+      if (!target.coding && typeof body.temperature === 'number') payload.temperature = Math.max(0, Math.min(1, body.temperature));
     }
-    if (!apiKey) {
-      return res.status(400).json({
-        error: '未配置 API Key。请在加载项「设置」页填写你的 Kimi API Key（保存在本地浏览器），或在服务端配置 MOONSHOT_API_KEY。'
-      });
-    }
-
-    // 智能自适应：如果 Key 是 sk-kimi- 开头，自动切换到 Kimi Coding 端点与模型
-    const isKimiCodingKey = apiKey.startsWith('sk-kimi-') || baseUrl.includes('kimi.com/coding');
-    if (isKimiCodingKey) {
-      if (!baseUrl.includes('kimi.com/coding')) {
-        baseUrl = 'https://api.kimi.com/coding/v1';
-      }
-      if (model.startsWith('moonshot-') || model.startsWith('kimi-k2-')) {
-        model = 'kimi-for-coding';
-      }
-    }
-
-    const headers = {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`
-    };
-
-    // Kimi Coding 端点必须携带官方受认可的 User-Agent
-    if (baseUrl.includes('kimi.com/coding') || isKimiCodingKey) {
-      headers['User-Agent'] = 'claude-code/0.1.0';
-    }
-
-    const payload = {
-      model,
-      messages,
-      stream: !!stream
-    };
-
-    // kimi-for-coding / coding 端点只接受默认 temperature (不传或为 1)
-    if (!isKimiCodingKey && model !== 'kimi-for-coding' && typeof temperature === 'number') {
-      payload.temperature = temperature;
-    }
-
-    const upstream = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload)
+    life = lifecycle(res);
+    const upstream = await fetch(`${target.base}/${target.provider === 'openai' ? 'responses' : 'chat/completions'}`, {
+      method: 'POST', headers: target.headers, body: JSON.stringify(payload), signal: life.signal, redirect: 'error'
     });
-
-    if (!upstream.ok) {
-      const errData = await upstream.json().catch(() => ({}));
-      const msg = errData?.error?.message || `上游接口错误 (${upstream.status})`;
-      return res.status(upstream.status).json({ error: msg });
-    }
-
-    // 处理流式输出
-    if (stream && upstream.body) {
+    if (!upstream.ok) throw fail(`模型服务请求失败 (${upstream.status})，请检查密钥、模型及额度`, upstream.status);
+    if (stream) {
+      if (!upstream.body) throw fail('模型服务未返回输出流', 502);
       res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-      res.setHeader('Cache-Control', 'no-cache, no-transform');
-      res.setHeader('Connection', 'keep-alive');
-
-      const reader = upstream.body.getReader ? upstream.body.getReader() : null;
-      if (reader) {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          res.write(Buffer.from(value));
-        }
-        return res.end();
-      } else if (upstream.body.pipe) {
-        return upstream.body.pipe(res);
-      }
+      const reader = upstream.body.getReader();
+      try {
+        while (true) { const { done, value } = await reader.read(); if (done) break; res.write(Buffer.from(value)); }
+      } finally { reader.releaseLock(); }
+      res.end();
+    } else {
+      const data = await upstream.json();
+      if (data.status && data.status !== 'completed') throw fail('生成未完成，请重试', 502);
+      if (target.provider !== 'openai' && data.choices?.[0]?.finish_reason && data.choices[0].finish_reason !== 'stop') throw fail('生成未完成或被截断，请重试', 502);
+      const content = target.provider === 'openai'
+        ? (data.output || []).flatMap(item => item.content || []).filter(item => item.type === 'output_text').map(item => item.text).join('')
+        : data.choices?.[0]?.message?.content;
+      if (!content) throw fail('模型没有返回文本，可能拒绝了请求', 502);
+      res.status(200).json({ content, model: data.model || target.model });
     }
-
-    // 非流式输出
-    const data = await upstream.json().catch(() => ({}));
-    const content = data.choices?.[0]?.message?.content || '';
-    return res.status(200).json({ content, model: data.model || model });
   } catch (e) {
-    return res.status(500).json({ error: `服务器错误: ${e.message || String(e)}` });
-  }
+    const message = e.name === 'AbortError' ? '请求已停止或超时' : e.message;
+    if (res.headersSent) { res.write(`data: ${JSON.stringify({ error: message })}\n\n`); res.end(); }
+    else res.status(e.status || 502).json({ error: message });
+  } finally { life?.cleanup(); }
 };
-
