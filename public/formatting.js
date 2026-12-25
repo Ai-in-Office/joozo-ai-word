@@ -415,7 +415,13 @@
     setBorder(table, 'Right', 'None');
     setBorder(table, 'InsideVertical', 'None');
     if (settings.headerBorder && settings.headerBorder.style !== 'none') {
-      setBorder(table, 'Bottom', 'Single', settings.headerBorder.width || 0.75, settings.headerBorder.color || '#000000');
+      const borderType = settings.headerBorder.style === 'double' ? 'Double' : 'Single';
+      const borderWidth = settings.headerBorder.width || 0.75;
+      const borderColor = settings.headerBorder.color || '#000000';
+      setBorder(table, 'Bottom', borderType, borderWidth, borderColor);
+      for (const cell of [left, right]) setBorder(cell, 'Bottom', borderType, borderWidth, borderColor);
+    } else {
+      setBorder(table, 'Bottom', 'None');
     }
     if (imageBase64 && typeof left.body.insertInlinePictureFromBase64 === 'function') {
       left.body.clear();
@@ -497,18 +503,6 @@
     right.insertText(`${rightEdge}${settings.footerMid || ''}${rightEdge}`, 'Replace');
     return table;
   }
-  function applyHeaderBorder(paragraph, settings, supports) {
-    if (!supports('WordApiDesktop', '1.3') || !settings.headerBorder || settings.headerBorder.style === 'none') return false;
-    if (!paragraph || !paragraph.borders || !Array.isArray(paragraph.borders.items)) return false;
-    const widthMap = { 0.25: 'Pt025', 0.5: 'Pt050', 0.75: 'Pt075', 1: 'Pt100', 1.5: 'Pt150', 2.25: 'Pt225', 3: 'Pt300', 4.5: 'Pt450', 6: 'Pt600' };
-    const bottom = paragraph.borders.items.find(border => border.borderType === 'Bottom');
-    if (!bottom) return false;
-    bottom.isVisible = true;
-    bottom.lineStyle = settings.headerBorder.style === 'double' ? 'Double' : 'Single';
-    bottom.lineWidth = widthMap[settings.headerBorder.width] || 'Pt075';
-    bottom.color = settings.headerBorder.color || '#000000';
-    return true;
-  }
   function applyPageSetup(section, settings, suppliesDesktop) {
     if (!suppliesDesktop) return false;
     const size = pageSizePoints(settings.pageSize);
@@ -518,8 +512,12 @@
     section.pageSetup.paperSize = settings.pageSize || 'A4';
     section.pageSetup.pageWidth = landscape ? size.height : size.width;
     section.pageSetup.pageHeight = landscape ? size.width : size.height;
-    section.pageSetup.headerDistance = settings.headerDistanceCm * CM_TO_PT;
-    section.pageSetup.footerDistance = settings.footerDistanceCm * CM_TO_PT;
+    if (Number.isFinite(settings.headerDistanceCm)) {
+      section.pageSetup.headerDistance = settings.headerDistanceCm * CM_TO_PT;
+    }
+    if (Number.isFinite(settings.footerDistanceCm)) {
+      section.pageSetup.footerDistance = settings.footerDistanceCm * CM_TO_PT;
+    }
     return true;
   }
   function applySectionMargins(section, settings) {
@@ -554,13 +552,12 @@
     await host.Word.run(async ctx => {
       const selection = settings.scope === 'selection' ? ctx.document.getSelection() : null;
       if (selection) { selection.load('text'); await ctx.sync(); if (!selection.text.trim()) throw new Error('请先在 Word 中选中需要排版的文字'); }
+      const canDesktop = supports('WordApiDesktop', '1.3');
       const targetRange = selection || ctx.document.body;
       const paragraphs = targetRange.paragraphs;
       paragraphs.load('items/text,items/style,items/styleBuiltIn,items/isListItem');
       const sections = settings.margins || settings.formatHeaderFooter ? ctx.document.sections : null;
-      if (sections) {
-        sections.load('items/pageSetup/pageWidth,items/pageSetup/pageHeight');
-      }
+      if (sections) sections.load('items');
       const tables = settings.formatTables && targetRange.tables ? targetRange.tables : null;
       if (settings.formatTables && !tables) result.warnings.push('当前环境不支持读取表格集合，已跳过表格格式化。');
       if (tables) tables.load('items/rowCount,items/isUniform');
@@ -571,24 +568,37 @@
       await ctx.sync();
       if (paragraphs.items.length > 5000) throw new Error('文档超过 5,000 段，请分批选择段落排版');
       for (const p of paragraphs.items) p.parentTableOrNullObject.load('isNullObject');
+      const sectionItems = sections ? sections.items : [];
+      if (canDesktop && sectionItems.length) {
+        for (const section of sectionItems) {
+          const pageSetup = section.pageSetup;
+          if (pageSetup && typeof pageSetup.load === 'function') {
+            pageSetup.load('pageWidth,pageHeight');
+          }
+        }
+      }
       const tableItems = tables ? tables.items : [];
       if (tableItems.length > MAX_TABLES) {
         result.warnings.push(`表格超过 ${MAX_TABLES} 个，仅处理前 ${MAX_TABLES} 个顶层表格。`);
       }
-      const scopedTables = tableItems.slice(0, MAX_TABLES);
-      for (const table of scopedTables) {
-        if (table.parentTableOrNullObject) table.parentTableOrNullObject.load('isNullObject');
-        if (table.rows) table.rows.load('items');
-      }
+      const scopedTables = tableItems.slice(0, MAX_TABLES).map(table => {
+        const parentTable = table.parentTableOrNullObject || null;
+        if (parentTable && typeof parentTable.load === 'function') parentTable.load('isNullObject');
+        const rows = !dryRun && table.rows ? table.rows : null;
+        if (rows && typeof rows.load === 'function') rows.load('items');
+        return { table, parentTable, rows };
+      });
       const pictureItems = inlinePictures ? inlinePictures.items : [];
       if (pictureItems.length > MAX_IMAGES) {
         result.warnings.push(`图片超过 ${MAX_IMAGES} 张，仅处理前 ${MAX_IMAGES} 张内联图片。`);
       }
-      const scopedPictures = pictureItems.slice(0, MAX_IMAGES);
-      for (const pic of scopedPictures) {
-        if (pic.parentTableOrNullObject) pic.parentTableOrNullObject.load('isNullObject');
-        if (pic.paragraph) pic.paragraph.load('isListItem');
-      }
+      const scopedPictures = pictureItems.slice(0, MAX_IMAGES).map(pic => {
+        const parentTable = pic.parentTableOrNullObject || null;
+        if (parentTable && typeof parentTable.load === 'function') parentTable.load('isNullObject');
+        const para = pic.paragraph || null;
+        if (para && typeof para.load === 'function') para.load('isListItem');
+        return { pic, parentTable, para };
+      });
       await ctx.sync();
       // Read all host data and build the plan before queuing any mutation.
       const plan = paragraphs.items.map(p => ({ p, ...classify(p, settings) }));
@@ -611,18 +621,18 @@
         }
       }
       const topTables = [];
-      for (const table of scopedTables) {
-        if (table.parentTableOrNullObject && !table.parentTableOrNullObject.isNullObject) {
+      for (const entry of scopedTables) {
+        if (entry.parentTable && !entry.parentTable.isNullObject) {
           result.nestedTables++;
           continue;
         }
-        topTables.push(table);
+        topTables.push(entry);
       }
       result.tables = topTables.length;
       const maxWidthPt = computeImageMaxWidthPt(settings);
       const imagePlan = [];
-      for (const pic of scopedPictures) {
-        const inTable = pic.parentTableOrNullObject && !pic.parentTableOrNullObject.isNullObject;
+      for (const { pic, parentTable, para } of scopedPictures) {
+        const inTable = parentTable && !parentTable.isNullObject;
         const isTinyIcon = typeof pic.width === 'number' && pic.width > 0 && pic.width < MIN_IMAGE_ICON_PT &&
           typeof pic.height === 'number' && pic.height > 0 && pic.height < MIN_IMAGE_ICON_PT;
         if (inTable || isTinyIcon) {
@@ -632,13 +642,13 @@
         const needsResize = typeof pic.width === 'number' && pic.width > maxWidthPt;
         result.images++;
         if (needsResize) result.resizedImages++;
-        imagePlan.push({ pic, needsResize });
+        imagePlan.push({ pic, para, needsResize });
       }
       if (sections) {
-        result.sections = sections.items.length;
+        result.sections = sectionItems.length;
         if (settings.formatHeaderFooter) {
-          result.headers = sections.items.length;
-          result.footers = sections.items.length;
+          result.headers = sectionItems.length;
+          result.footers = sectionItems.length;
         }
       }
       if (dryRun) return;
@@ -692,21 +702,21 @@
         }
       }
       // 2. Format top-level tables (borders, header row, shading, padding, autofit).
-      for (const table of topTables) {
-        const rows = table.rows && Array.isArray(table.rows.items) ? table.rows.items : [];
+      for (const { table, rows: rowCollection } of topTables) {
+        const rows = rowCollection && Array.isArray(rowCollection.items) ? rowCollection.items : [];
         applyTableStyle(table, rows, settings);
       }
       // 3. Format inline pictures (lock aspect ratio, cap max width, center paragraph without indent).
-      for (const { pic, needsResize } of imagePlan) {
+      for (const { pic, para, needsResize } of imagePlan) {
         pic.lockAspectRatio = true;
         if (needsResize) pic.width = maxWidthPt;
-        if (pic.paragraph && !pic.paragraph.isListItem) {
-          pic.paragraph.alignment = settings.imageAlignment;
-          pic.paragraph.firstLineIndent = 0;
-          pic.paragraph.leftIndent = 0;
-          pic.paragraph.rightIndent = 0;
-          pic.paragraph.spaceBefore = 6;
-          pic.paragraph.spaceAfter = 4;
+        if (para && !para.isListItem) {
+          para.alignment = settings.imageAlignment;
+          para.firstLineIndent = 0;
+          para.leftIndent = 0;
+          para.rightIndent = 0;
+          para.spaceBefore = 6;
+          para.spaceAfter = 4;
         }
       }
       // 4. Apply section page setup, margins, headers, and footers.
@@ -716,24 +726,21 @@
         result.pageSettings = 0;
         result.headerBorderApplied = 0;
         const imageBase64 = settings.formatHeaderFooter ? await loadHeaderImage(settings.headerLeftImage) : '';
-        const canDesktop = supports('WordApiDesktop', '1.3');
-        for (const section of sections.items) {
+        for (const section of sectionItems) {
           applySectionMargins(section, settings);
           if (settings.formatHeaderFooter) {
             if (applyPageSetup(section, settings, canDesktop)) result.pageSettings++;
-            insertHeaderTable(section.getHeader('Primary'), imageBase64, settings);
+            const header = section.getHeader('Primary');
+            const headerTable = insertHeaderTable(header, imageBase64, settings);
             const pageNumberWarning = '当前 Word 不支持自动页码域，页脚已写入占位页码；请在桌面 Word 中重新排版。';
             if (settings.footerPageNumber && !supports('WordApi', '1.5') && !result.warnings.includes(pageNumberWarning)) {
               result.warnings.push(pageNumberWarning);
             }
             insertFooterTable(section.getFooter('Primary'), settings, supports);
-            const headerParagraph = section.getHeader('Primary').paragraphs.getLast();
+            const headerParagraph = header.paragraphs.getLast();
             headerParagraph.spaceBefore = (settings.headerSize || 9) * 2;
-            if (canDesktop && applyHeaderBorder(headerParagraph, settings, supports)) {
+            if (settings.headerBorder && settings.headerBorder.style !== 'none' && headerTable && typeof headerTable.getBorder === 'function') {
               result.headerBorderApplied++;
-            } else if (settings.headerBorder && settings.headerBorder.style !== 'none') {
-              const borderWarning = '当前 Word 不支持页眉底边线，已保留 Logo、公司名和页脚内容。';
-              if (!result.warnings.includes(borderWarning)) result.warnings.push(borderWarning);
             }
             result.headers++;
             result.footers++;

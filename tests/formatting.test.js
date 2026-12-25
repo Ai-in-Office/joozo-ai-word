@@ -437,3 +437,96 @@ test('warns and skips inline pictures gracefully when WordApi 1.2 is unavailable
   assert.equal(res.warnings.length, 1);
   assert.equal(pic.width, 600);
 });
+test('strict Office.js proxy: never reads unloaded .items or unloaded properties across sync boundaries', async () => {
+  const pendingLoads = [];
+  function strictCollection(data) {
+    let loaded = false;
+    return {
+      load() {
+        pendingLoads.push(() => { loaded = true; });
+      },
+      get items() {
+        if (!loaded) {
+          throw new Error("The property 'items' is not available. Before reading the property's value, call the load method on the containing object and call \"context.sync()\" on the associated request context.");
+        }
+        return data;
+      }
+    };
+  }
+  function strictPageSetup(width, height) {
+    let loaded = false;
+    const state = { pageWidth: width, pageHeight: height };
+    return {
+      load() {
+        pendingLoads.push(() => { loaded = true; });
+      },
+      get pageWidth() {
+        if (!loaded) throw new Error("The property 'pageWidth' is not available.");
+        return state.pageWidth;
+      },
+      set pageWidth(v) { state.pageWidth = v; },
+      get pageHeight() {
+        if (!loaded) throw new Error("The property 'pageHeight' is not available.");
+        return state.pageHeight;
+      },
+      set pageHeight(v) { state.pageHeight = v; },
+      _state: state
+    };
+  }
+  function strictHeaderBody() {
+    const body = makeHeaderFooterBody();
+    const last = body.paragraphs.getLast();
+    // Mirror Desktop Word's BorderUniversalCollection where .items throws until loaded & synced.
+    last.borders = strictCollection([]);
+    const origGetLast = body.paragraphs.getLast;
+    const strictParagraphs = strictCollection(body.paragraphs.items);
+    strictParagraphs.getLast = origGetLast;
+    body.paragraphs = strictParagraphs;
+    return body;
+  }
+  const p = paragraph('总述', 'Heading1');
+  const tbl = makeTable(2, false, true);
+  tbl.rows = strictCollection(tbl.rows.items);
+  const pic = makePicture(600, 300, false);
+  const sections = [
+    { pageSetup: strictPageSetup(595.3, 841.9), header: strictHeaderBody(), footer: strictHeaderBody() },
+    { pageSetup: strictPageSetup(841.9, 595.3), header: strictHeaderBody(), footer: strictHeaderBody() }
+  ];
+  for (const s of sections) {
+    s.getHeader = () => s.header;
+    s.getFooter = () => s.footer;
+  }
+  const strictHost = {
+    supports: () => true,
+    Word: {
+      run: async action => action({
+        document: {
+          body: {
+            paragraphs: strictCollection([p]),
+            tables: strictCollection([tbl]),
+            inlinePictures: strictCollection([pic])
+          },
+          sections: strictCollection(sections)
+        },
+        sync: async () => {
+          while (pendingLoads.length) pendingLoads.shift()();
+        }
+      })
+    }
+  };
+  const res = await formatting.apply({
+    preset: 'weinetBid',
+    margins: true,
+    formatHeaderFooter: true,
+    formatTables: true,
+    formatImages: true
+  }, strictHost);
+  assert.equal(res.formatted, 1);
+  assert.equal(res.tables, 1);
+  assert.equal(res.images, 1);
+  assert.equal(res.headers, 2);
+  assert.equal(res.footers, 2);
+  assert.equal(res.headerBorderApplied, 2);
+  assert.equal(sections[0].header.cells[0]._borders.Bottom.type, 'Single');
+  assert.equal(sections[0].header.cells[1]._borders.Bottom.type, 'Single');
+});

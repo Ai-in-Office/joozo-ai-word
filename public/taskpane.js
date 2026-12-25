@@ -28,14 +28,17 @@
   let currentSelectionText = '';
   let lastGeneratedResult = '';
   let lastAction = null;
-  let lastPrimaryTab = 'tab-selection';
+  let lastPrimaryTab = 'tab-chat';
   let isWordReady = false;
   let activeRequest = null;
+  let chatAgentController = null;
   let editAnchor = null;
   let resultAnchor = null;
   let undoState = null;
   let formattingBusy = false;
   let refreshFormattingHost = () => {};
+  let refreshChatHost = () => {};
+  let refreshChatSelection = () => {};
   // 输入框是否有用户手输、尚未提交的修改（用于保护选区同步不覆盖手输内容）
   let inputDirty = false;
   // 最近一次选区同步带回来的 Word 原文，用于判断输入框是否已被用户改过
@@ -67,7 +70,11 @@
   document.addEventListener('DOMContentLoaded', () => {
     loadConfig();
     initNavigation();
-    document.getElementById('btnStopGeneration')?.addEventListener('click', () => activeRequest?.abort());
+    document.getElementById('btnStopGeneration')?.addEventListener('click', () => {
+      chatAgentController?.abort();
+      activeRequest?.abort();
+    });
+    initChat();
     initSelectionActions();
     initFormatting();
     initSettings();
@@ -78,6 +85,7 @@
         if (info.host === Office.HostType.Word) {
           isWordReady = true;
           refreshFormattingHost();
+          refreshChatHost();
           updateStatusBadge(true, 'Word 就绪');
           setupSelectionChangeListener();
           fetchSelectionFromWord();
@@ -168,6 +176,9 @@
 
       if (primaryNav) primaryNav.hidden = isSettings;
       if (btnOpenSettings) btnOpenSettings.classList.toggle('active', isSettings);
+
+      const mainEl = document.querySelector('.app-main');
+      if (mainEl) mainEl.classList.toggle('chat-layout', panelId === 'tab-chat');
 
       tabs.forEach(t => t.classList.toggle('active', t.dataset.tab === panelId));
       document.querySelectorAll('.tab-panel').forEach(p => {
@@ -267,6 +278,9 @@
       } else {
         badge.title = 'Word 连接与选区状态';
       }
+    }
+    if (source === 'word' && typeof refreshChatSelection === 'function') {
+      refreshChatSelection(text);
     }
   }
 
@@ -440,16 +454,854 @@
     }
   }
 
+  async function wordInsertAtCursor(textOrMd, overrideMode) {
+    const mode = overrideMode || config.insertMode || 'plain';
+    if (!isWordReady || typeof Word === 'undefined') {
+      const textToCopy = (mode === 'plain' && WordMarkdown.toPlainText) ? WordMarkdown.toPlainText(textOrMd) : textOrMd;
+      navigator.clipboard.writeText(textToCopy);
+      showToast('预览模式：已复制到剪贴板');
+      return;
+    }
+    try {
+      await Word.run(async (context) => {
+        const selection = context.document.getSelection();
+        selection.load('text');
+        await context.sync();
+        const location = (selection.text || '').length > 0 ? Word.InsertLocation.after : Word.InsertLocation.replace;
+        if (mode === 'rich') {
+          selection.insertHtml(WordMarkdown.toWordHtml(textOrMd), location);
+        } else {
+          const plain = WordMarkdown.toPlainText ? WordMarkdown.toPlainText(textOrMd) : textOrMd;
+          selection.insertText(plain, location);
+        }
+        await context.sync();
+      });
+      showToast('已插入到 Word 光标位置');
+    } catch (error) {
+      showToast('插入失败：' + error.message, 'error', 5000);
+    }
+  }
+
+  async function wordReplaceCurrentSelection(textOrMd, overrideMode) {
+    const mode = overrideMode || config.insertMode || 'plain';
+    if (!isWordReady || typeof Word === 'undefined') {
+      const textToCopy = (mode === 'plain' && WordMarkdown.toPlainText) ? WordMarkdown.toPlainText(textOrMd) : textOrMd;
+      navigator.clipboard.writeText(textToCopy);
+      showToast('预览模式：已复制到剪贴板');
+      return;
+    }
+    try {
+      await Word.run(async (context) => {
+        const selection = context.document.getSelection();
+        selection.load('text');
+        await context.sync();
+        if (!(selection.text || '').trim()) {
+          throw new Error('请先在 Word 中选中要替换的文字');
+        }
+        if (mode === 'rich') {
+          selection.insertHtml(WordMarkdown.toWordHtml(textOrMd), Word.InsertLocation.replace);
+        } else {
+          const plain = WordMarkdown.toPlainText ? WordMarkdown.toPlainText(textOrMd) : textOrMd;
+          selection.insertText(plain, Word.InsertLocation.replace);
+        }
+        await context.sync();
+      });
+      showToast('已替换 Word 当前选中内容');
+    } catch (error) {
+      showToast(error.message, 'error', 5000);
+    }
+  }
+
+  async function wordAppendToDocument(textOrMd, overrideMode) {
+    const mode = overrideMode || config.insertMode || 'plain';
+    if (!isWordReady || typeof Word === 'undefined') {
+      const textToCopy = (mode === 'plain' && WordMarkdown.toPlainText) ? WordMarkdown.toPlainText(textOrMd) : textOrMd;
+      navigator.clipboard.writeText(textToCopy);
+      showToast('预览模式：已复制到剪贴板');
+      return;
+    }
+    try {
+      await WordDocChat.applyEdit({ op: 'append', content: textOrMd }, { Word }, { mode, markdown: WordMarkdown });
+      showToast('已追加到文档末尾');
+    } catch (error) {
+      showToast('追加失败：' + error.message, 'error', 5000);
+    }
+  }
+
+  // ==========================================
+  // Tab 0: 类 ChatGPT 对话式文档修改与检查 Agent
+  // ==========================================
+  function initChat() {
+    const messagesEl = document.getElementById('chatMessages');
+    const emptyState = document.getElementById('chatEmptyState');
+    const includeDocToggle = document.getElementById('chatIncludeDoc');
+    const autoApplyToggle = document.getElementById('chatAutoApply');
+    const docMeta = document.getElementById('chatDocMeta');
+    const clearBtn = document.getElementById('btnClearChat');
+    const chatInput = document.getElementById('chatInput');
+    const sendBtn = document.getElementById('btnSendChat');
+    const starterBtns = document.querySelectorAll('.chat-starter-btn');
+    const selectionBar = document.getElementById('chatSelectionBar');
+    const selectionLabel = document.getElementById('chatSelectionLabel');
+    const dismissSelectionBtn = document.getElementById('btnDismissChatSelection');
+
+    if (!messagesEl || !chatInput || !sendBtn || typeof WordDocChat === 'undefined') return;
+
+    let chatHistory = [];
+    let lastRawSelection = '';
+    let dismissedSelection = '';
+
+    function updateDocMetaIdle() {
+      if (!docMeta) return;
+      docMeta.textContent = includeDocToggle?.checked
+        ? (isWordReady ? '自动读全文与表格' : '预览模式（未连接 Word）')
+        : '纯对话模式';
+      refreshChatSelection(lastRawSelection);
+    }
+    refreshChatHost = updateDocMetaIdle;
+
+    refreshChatSelection = (text) => {
+      const clean = String(text || '').trim();
+      if (clean !== lastRawSelection) {
+        lastRawSelection = clean;
+        if (clean !== dismissedSelection) dismissedSelection = '';
+      }
+      if (!selectionBar || !selectionLabel) return;
+      const show = !!clean && clean !== dismissedSelection && (!includeDocToggle || includeDocToggle.checked);
+      selectionBar.hidden = !show;
+      if (show) {
+        const singleLine = clean.replace(/\s+/g, ' ');
+        selectionLabel.textContent = singleLine.length > 36
+          ? `${singleLine.slice(0, 36)}…（${clean.length} 字）`
+          : singleLine;
+        selectionLabel.title = clean.slice(0, 300);
+      }
+    };
+
+    dismissSelectionBtn?.addEventListener('click', () => {
+      dismissedSelection = lastRawSelection;
+      if (selectionBar) selectionBar.hidden = true;
+    });
+
+    function scrollToBottom(force = false) {
+      const nearBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 90;
+      if (force || nearBottom) {
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+      }
+    }
+
+    function autoResizeInput() {
+      chatInput.style.height = 'auto';
+      chatInput.style.height = Math.min(chatInput.scrollHeight, 120) + 'px';
+    }
+
+    function renderChatMarkdown(prose) {
+      const html = WordMarkdown.render(prose);
+      return typeof WordDocChat.renderWithRefs === 'function'
+        ? WordDocChat.renderWithRefs(html)
+        : html;
+    }
+
+    function appendUserBubble(text) {
+      if (emptyState) emptyState.hidden = true;
+      const wrapper = document.createElement('div');
+      wrapper.className = 'chat-msg chat-msg-user';
+      const bubble = document.createElement('div');
+      bubble.className = 'chat-bubble';
+      bubble.textContent = text;
+      wrapper.appendChild(bubble);
+      messagesEl.appendChild(wrapper);
+      scrollToBottom(true);
+    }
+
+    function createAssistantBubble(statusText) {
+      if (emptyState) emptyState.hidden = true;
+      const wrapper = document.createElement('div');
+      wrapper.className = 'chat-msg chat-msg-assistant';
+      const bubble = document.createElement('div');
+      bubble.className = 'chat-bubble';
+
+      const trace = document.createElement('details');
+      trace.className = 'agent-trace';
+      trace.open = true;
+      trace.hidden = true;
+
+      const traceSummary = document.createElement('summary');
+      traceSummary.className = 'agent-trace-summary';
+      traceSummary.textContent = '正在执行 Word 文档操作…';
+
+      const stepsList = document.createElement('div');
+      stepsList.className = 'agent-steps-list';
+      trace.append(traceSummary, stepsList);
+
+      const body = document.createElement('div');
+      body.className = 'markdown-body';
+      body.innerHTML = `<div class="chat-thinking"><span class="spinner"></span><span>${statusText}</span></div>`;
+
+      const pendingNote = document.createElement('div');
+      pendingNote.className = 'chat-pending-edits';
+      pendingNote.hidden = true;
+      pendingNote.innerHTML = '<span class="spinner"></span><span>正在准备 Word 文档操作…</span>';
+
+      bubble.append(trace, body, pendingNote);
+      wrapper.appendChild(bubble);
+      messagesEl.appendChild(wrapper);
+      scrollToBottom(true);
+      return { wrapper, bubble, trace, traceSummary, stepsList, body, pendingNote };
+    }
+
+    function renderMiniTablePreview(preview) {
+      const wrap = document.createElement('div');
+      wrap.className = 'mini-table-wrap';
+      const caption = document.createElement('div');
+      caption.className = 'mini-table-caption';
+      caption.textContent = `表 ${preview.tableIndex}（${preview.totalRows} 行 × ${preview.totalCols} 列）`;
+      wrap.appendChild(caption);
+
+      const table = document.createElement('table');
+      table.className = 'mini-table-preview';
+      const tbody = document.createElement('tbody');
+      const colSpan = Math.max(1, Math.min(6, preview.totalCols || 1));
+
+      for (const row of preview.rows || []) {
+        const tr = document.createElement('tr');
+        if (row.ellipsis) {
+          tr.className = 'mini-ellipsis-row';
+          const td = document.createElement('td');
+          td.colSpan = colSpan;
+          td.textContent = '…';
+          tr.appendChild(td);
+        } else {
+          for (const cell of row.cells || []) {
+            const td = document.createElement('td');
+            if (cell.changed) td.className = 'cell-changed';
+            td.textContent = cell.text || ' ';
+            td.title = cell.text || '';
+            tr.appendChild(td);
+          }
+        }
+        tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+      wrap.appendChild(table);
+      return wrap;
+    }
+
+    function addAgentStep(ui, titleText) {
+      ui.trace.hidden = false;
+      const item = document.createElement('div');
+      item.className = 'agent-step-item';
+
+      const row = document.createElement('div');
+      row.className = 'agent-step-row';
+
+      const badge = document.createElement('span');
+      badge.className = 'word-step-badge';
+      badge.textContent = 'W';
+
+      const title = document.createElement('span');
+      title.className = 'agent-step-title';
+      title.textContent = titleText;
+      title.title = titleText;
+
+      const status = document.createElement('span');
+      status.className = 'agent-step-status';
+      status.textContent = '执行中…';
+
+      row.append(badge, title, status);
+      item.appendChild(row);
+      ui.stepsList.appendChild(item);
+      scrollToBottom(true);
+
+      return {
+        finish(finalTitle, ok = true, tablePreviews = []) {
+          if (finalTitle) {
+            title.textContent = finalTitle;
+            title.title = finalTitle;
+          }
+          status.textContent = ok ? '✓' : '失败';
+          if (!ok) status.classList.add('is-error');
+          if (Array.isArray(tablePreviews) && tablePreviews.length) {
+            for (const preview of tablePreviews.slice(0, 2)) {
+              item.appendChild(renderMiniTablePreview(preview));
+            }
+          }
+          scrollToBottom(true);
+        }
+      };
+    }
+
+    function renderAppliedUndoBar(bubble, appliedCount, undoRecords) {
+      const bar = document.createElement('div');
+      bar.className = 'chat-applied-bar';
+
+      const info = document.createElement('span');
+      info.textContent = `✓ 已直接修改文档（${appliedCount} 项）`;
+      bar.appendChild(info);
+
+      if (undoRecords.length) {
+        const undoBtn = document.createElement('button');
+        undoBtn.type = 'button';
+        undoBtn.className = 'btn-undo-chat';
+        undoBtn.textContent = '撤销本轮修改';
+        undoBtn.addEventListener('click', async () => {
+          if (activeRequest || chatAgentController || formattingBusy) {
+            showToast('请先等待当前任务结束', 'warn');
+            return;
+          }
+          undoBtn.disabled = true;
+          undoBtn.textContent = '撤销中…';
+          try {
+            const res = await WordDocChat.undoEdits(undoRecords, { Word: typeof Word !== 'undefined' ? Word : null });
+            undoBtn.textContent = `已撤销 (${res.restored})`;
+            info.textContent = `已还原本轮 ${res.restored} 处修改`;
+            showToast(`已撤销本轮 ${res.restored} 处修改`);
+          } catch (err) {
+            undoBtn.disabled = false;
+            undoBtn.textContent = '撤销本轮修改';
+            showToast('撤销失败：' + err.message + '（也可按 Ctrl+Z）', 'error', 5000);
+          }
+        });
+        bar.appendChild(undoBtn);
+      }
+
+      bubble.appendChild(bar);
+    }
+
+    function renderEditPreview(edit) {
+      const box = document.createElement('div');
+      box.className = 'chat-edit-preview';
+      if (edit.op === 'replace' && typeof WordDiff !== 'undefined') {
+        const diffs = WordDiff.compute(edit.target, edit.replacement);
+        box.innerHTML = WordDiff.renderHtml(diffs);
+        return box;
+      }
+      if (edit.op === 'delete') {
+        const del = document.createElement('del');
+        del.className = 'diff-del';
+        del.textContent = edit.target;
+        box.appendChild(del);
+        return box;
+      }
+      if (edit.op === 'set_cell') {
+        box.textContent = `表 ${edit.tableIndex} [R${edit.row}, C${edit.col}] → ${edit.value}`;
+        return box;
+      }
+      if (edit.op === 'set_cells') {
+        box.textContent = edit.cells
+          .slice(0, 8)
+          .map(c => `[R${c.row}, C${c.col}] → ${c.value}`)
+          .join('\n') + (edit.cells.length > 8 ? `\n… 共 ${edit.cells.length} 个单元格` : '');
+        return box;
+      }
+      if (edit.op === 'add_table_rows' || edit.op === 'insert_table') {
+        box.textContent = (edit.rows || []).slice(0, 4).map(r => r.join(' | ')).join('\n');
+        return box;
+      }
+      if (edit.op === 'delete_table_rows') {
+        box.textContent = `删除表 ${edit.tableIndex} 第 R${edit.rowIndex} 行起共 ${edit.count} 行`;
+        return box;
+      }
+      box.textContent = edit.content || edit.replacement || edit.target || '';
+      return box;
+    }
+
+    function renderEditsSection(bubble, edits) {
+      if (!edits.length) return;
+      const section = document.createElement('div');
+      section.className = 'chat-edits-box';
+
+      const header = document.createElement('div');
+      header.className = 'chat-edits-header';
+      const title = document.createElement('span');
+      title.className = 'chat-edits-title';
+      title.textContent = `文档修改方案（${edits.length} 处）`;
+
+      const applyAllBtn = document.createElement('button');
+      applyAllBtn.type = 'button';
+      applyAllBtn.className = 'btn-apply-all';
+      applyAllBtn.textContent = edits.length > 1 ? `应用全部 (${edits.length})` : '应用修改';
+      header.append(title, applyAllBtn);
+      section.appendChild(header);
+
+      const states = edits.map(edit => ({ edit, applied: false, btn: null, card: null, errorEl: null }));
+      let applyingBatch = false;
+
+      async function runSingle(state) {
+        if (state.applied) return true;
+        if (activeRequest || chatAgentController || formattingBusy) {
+          showToast('请先等待当前任务结束', 'warn');
+          return false;
+        }
+        state.btn.disabled = true;
+        state.btn.textContent = '应用中…';
+        state.errorEl.textContent = '';
+        state.errorEl.hidden = true;
+        try {
+          await WordDocChat.applyEdit(
+            state.edit,
+            { Word: typeof Word !== 'undefined' ? Word : null },
+            { mode: config.insertMode || 'plain', markdown: WordMarkdown }
+          );
+          state.applied = true;
+          state.card.classList.add('applied');
+          state.btn.textContent = '已应用';
+          return true;
+        } catch (err) {
+          state.btn.disabled = false;
+          state.btn.textContent = '重试';
+          state.errorEl.textContent = err.message;
+          state.errorEl.hidden = false;
+          return false;
+        }
+      }
+
+      function refreshApplyAllState() {
+        const remaining = states.filter(s => !s.applied).length;
+        if (remaining === 0) {
+          applyAllBtn.disabled = true;
+          applyAllBtn.textContent = '已全部应用';
+        } else {
+          applyAllBtn.disabled = false;
+          applyAllBtn.textContent = remaining > 1 ? `应用全部 (${remaining})` : '应用修改';
+        }
+      }
+
+      for (const state of states) {
+        const { edit } = state;
+        const card = document.createElement('div');
+        card.className = 'chat-edit-card';
+
+        const head = document.createElement('div');
+        head.className = 'chat-edit-head';
+        const headLeft = document.createElement('div');
+        headLeft.className = 'chat-edit-head-left';
+
+        const badge = document.createElement('span');
+        badge.className = `chat-op-badge op-${edit.op}`;
+        badge.textContent = WordDocChat.OP_LABELS[edit.op] || edit.op;
+        headLeft.appendChild(badge);
+
+        if (edit.reason) {
+          const reason = document.createElement('span');
+          reason.className = 'chat-edit-reason';
+          reason.textContent = edit.reason;
+          reason.title = edit.reason;
+          headLeft.appendChild(reason);
+        }
+
+        const applyBtn = document.createElement('button');
+        applyBtn.type = 'button';
+        applyBtn.className = 'btn-apply-edit';
+        applyBtn.textContent = '应用';
+        head.append(headLeft, applyBtn);
+        card.appendChild(head);
+
+        if ((edit.op === 'insert_after' || edit.op === 'insert_before') && edit.target) {
+          const anchor = document.createElement('div');
+          anchor.className = 'chat-edit-anchor';
+          anchor.textContent = `定位原文：${edit.target}`;
+          anchor.title = edit.target;
+          card.appendChild(anchor);
+        }
+
+        card.appendChild(renderEditPreview(edit));
+
+        const errorEl = document.createElement('div');
+        errorEl.className = 'chat-edit-error';
+        errorEl.hidden = true;
+        card.appendChild(errorEl);
+
+        state.card = card;
+        state.btn = applyBtn;
+        state.errorEl = errorEl;
+
+        applyBtn.addEventListener('click', async () => {
+          if (applyingBatch) return;
+          const ok = await runSingle(state);
+          refreshApplyAllState();
+          if (ok) showToast('已应用修改，可在 Word 中 Ctrl+Z 撤销');
+          else showToast(errorEl.textContent || '应用失败', 'error', 4500);
+        });
+
+        section.appendChild(card);
+      }
+
+      applyAllBtn.addEventListener('click', async () => {
+        if (applyingBatch) return;
+        applyingBatch = true;
+        applyAllBtn.disabled = true;
+        applyAllBtn.textContent = '正在应用…';
+        let succeeded = 0;
+        let failed = 0;
+        try {
+          for (const state of states) {
+            if (state.applied) continue;
+            const ok = await runSingle(state);
+            if (ok) succeeded++;
+            else failed++;
+          }
+        } finally {
+          applyingBatch = false;
+          refreshApplyAllState();
+        }
+        if (succeeded && !failed) {
+          showToast(`已应用全部 ${succeeded} 处修改，可在 Word 中 Ctrl+Z 撤销`);
+        } else if (succeeded && failed) {
+          showToast(`已应用 ${succeeded} 处，${failed} 处未能定位`, 'warn', 5000);
+        } else if (failed) {
+          showToast('修改未能应用，请查看卡片上的错误提示', 'error', 5000);
+        }
+      });
+
+      bubble.appendChild(section);
+    }
+
+    function appendMessageActions(bubble, copyText) {
+      if (!copyText || !copyText.trim()) return;
+      const bar = document.createElement('div');
+      bar.className = 'chat-msg-actions';
+
+      const actions = [
+        ['复制', () => {
+          const text = (config.insertMode === 'plain' && WordMarkdown.toPlainText)
+            ? WordMarkdown.toPlainText(copyText)
+            : copyText;
+          navigator.clipboard.writeText(text);
+          showToast('已复制到剪贴板');
+        }],
+        ['插入光标', () => wordInsertAtCursor(copyText)],
+        ['替换选中', () => wordReplaceCurrentSelection(copyText)],
+        ['追加文末', () => wordAppendToDocument(copyText)]
+      ];
+
+      for (const [label, handler] of actions) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'chat-action-btn';
+        btn.textContent = label;
+        btn.addEventListener('click', handler);
+        bar.appendChild(btn);
+      }
+      bubble.appendChild(bar);
+    }
+
+    function formatElapsed(ms) {
+      const sec = Math.max(0.1, ms / 1000);
+      if (sec < 60) return `${sec.toFixed(sec < 10 ? 1 : 0)} 秒`;
+      const m = Math.floor(sec / 60);
+      const s = Math.round(sec % 60);
+      return `${m} 分 ${s} 秒`;
+    }
+
+    async function sendChatMessage(overrideText = '') {
+      if (activeRequest || chatAgentController) {
+        showToast('已有 AI 任务在进行，请等待完成或点击「停止」', 'warn');
+        return;
+      }
+      if (formattingBusy) {
+        showToast('正在排版文档，请等排版结束后再试', 'warn');
+        return;
+      }
+
+      const text = (overrideText || chatInput.value || '').trim();
+      if (!text) {
+        chatInput.focus();
+        return;
+      }
+
+      if (!overrideText) {
+        chatInput.value = '';
+        autoResizeInput();
+      }
+
+      appendUserBubble(text);
+      const includeDoc = includeDocToggle ? includeDocToggle.checked : true;
+      const autoApply = autoApplyToggle ? autoApplyToggle.checked : true;
+      const ui = createAssistantBubble(includeDoc && isWordReady ? '正在读取当前文档与表格…' : '正在思考…');
+
+      const turnStart = Date.now();
+      const agentAbort = new AbortController();
+      chatAgentController = agentAbort;
+      const stopBtn = document.getElementById('btnStopGeneration');
+      if (stopBtn) stopBtn.hidden = false;
+
+      let docContext = null;
+      let selectionText = '';
+      if (includeDoc && isWordReady && typeof Word !== 'undefined') {
+        try {
+          docContext = await WordDocChat.readDocumentContext({ Word, WordDocumentContext }, text);
+          const rawSel = docContext.selectionText || '';
+          selectionText = rawSel && rawSel === dismissedSelection ? '' : rawSel;
+          if (docMeta) {
+            const parts = docContext.charCount
+              ? [`已读 ${docContext.label}（${docContext.charCount} 字）`]
+              : ['当前文档为空'];
+            if (selectionText) parts.push(`含选区 ${selectionText.length} 字`);
+            docMeta.textContent = parts.join(' · ');
+          }
+        } catch (readErr) {
+          console.warn('读取当前文档失败:', readErr);
+          if (docMeta) docMeta.textContent = '读取文档失败，已按纯对话继续';
+        }
+      } else {
+        updateDocMetaIdle();
+      }
+
+      const systemOverride = WordDocChat.buildSystemPrompt({
+        docContext,
+        selectionText,
+        includeDoc: includeDoc && !!docContext,
+        autoApply: autoApply && isWordReady,
+        customSystemPrompt: config.systemPrompt === DEFAULT_CONFIG.systemPrompt ? '' : config.systemPrompt
+      });
+      const loopMessages = WordDocChat.buildMessages(chatHistory, text);
+
+      const MAX_AGENT_STEPS = 5;
+      const turnUndoRecords = [];
+      let turnAppliedCount = 0;
+      let stepCount = 0;
+      let lastGenerated = '';
+      let finalProse = '';
+      let manualEdits = [];
+      let finalParseError = null;
+
+      try {
+        for (let step = 0; step < MAX_AGENT_STEPS; step++) {
+          if (agentAbort.signal.aborted) throw new Error('生成已停止');
+
+          let stepGenerated = '';
+          await callKimi({
+            messages: loopMessages,
+            systemOverride,
+            parentSignal: agentAbort.signal,
+            onStreamChunk: (full) => {
+              stepGenerated = full;
+              lastGenerated = full;
+              const parsed = WordDocChat.parseAgentTurn(full);
+              if (parsed.prose) {
+                ui.body.innerHTML = renderChatMarkdown(parsed.prose);
+              } else if (step === 0) {
+                ui.body.innerHTML = '<div class="chat-thinking"><span class="spinner"></span><span>正在思考…</span></div>';
+              }
+              ui.pendingNote.hidden = !parsed.pendingBlock;
+              scrollToBottom();
+            }
+          });
+
+          ui.pendingNote.hidden = true;
+          const parsed = WordDocChat.parseAgentTurn(stepGenerated);
+          finalProse = parsed.prose || finalProse;
+          finalParseError = parsed.parseError;
+
+          // Case 1: 无需执行文档操作，或已达最后一步
+          if (!parsed.hasBlock || !parsed.action || parsed.parseError) {
+            break;
+          }
+
+          const isReadAction = WordDocChat.READ_ACTIONS.has(parsed.action);
+          const isWriteAction = parsed.action === 'apply_edits';
+
+          // Case 2: 只读检查操作（无论是否开启直接改稿，均自动执行并回传结果）
+          if (isReadAction) {
+            if (!isWordReady || typeof Word === 'undefined') {
+              finalParseError = '当前未连接 Word，无法执行文档检查操作';
+              break;
+            }
+            stepCount++;
+            const stepCard = addAgentStep(ui, '正在检查当前 Word 文档…');
+            ui.traceSummary.textContent = `正在执行第 ${stepCount} 步 Word 操作…`;
+            try {
+              const execRes = await WordDocChat.executeAgentAction(
+                parsed,
+                { Word, WordDocumentContext },
+                { mode: config.insertMode || 'plain', markdown: WordMarkdown }
+              );
+              stepCard.finish(execRes.stepTitle, true, execRes.tablePreviews);
+              loopMessages.push({ role: 'assistant', content: stepGenerated });
+              loopMessages.push({
+                role: 'user',
+                content: `[Word 文档检查结果]\n${execRes.toolOutput}\n\n请基于以上真实文档数据继续完成用户的请求。`
+              });
+              ui.body.innerHTML = (parsed.prose ? renderChatMarkdown(parsed.prose) : '') +
+                '<div class="chat-thinking" style="margin-top:6px;"><span class="spinner"></span><span>正在分析检查结果…</span></div>';
+              scrollToBottom(true);
+              continue;
+            } catch (actErr) {
+              stepCard.finish('检查失败：' + actErr.message, false);
+              loopMessages.push({ role: 'assistant', content: stepGenerated });
+              loopMessages.push({
+                role: 'user',
+                content: `[Word 文档检查失败] ${actErr.message}\n请据此调整方案或直接向用户说明情况。`
+              });
+              continue;
+            }
+          }
+
+          // Case 3: 文档修改操作
+          if (isWriteAction) {
+            if (!autoApply || !isWordReady || typeof Word === 'undefined') {
+              manualEdits = parsed.edits;
+              break;
+            }
+            if (!parsed.edits.length) break;
+
+            stepCount++;
+            const stepCard = addAgentStep(ui, `正在修改 Word 文档（${parsed.edits.length} 项）…`);
+            ui.traceSummary.textContent = `正在执行第 ${stepCount} 步 Word 修改…`;
+            const execRes = await WordDocChat.executeAgentAction(
+              parsed,
+              { Word, WordDocumentContext },
+              { mode: config.insertMode || 'plain', markdown: WordMarkdown }
+            );
+            stepCard.finish(execRes.stepTitle, execRes.failed === 0, execRes.tablePreviews);
+            if (Array.isArray(execRes.undoRecords) && execRes.undoRecords.length) {
+              turnUndoRecords.push(...execRes.undoRecords);
+            }
+            turnAppliedCount += execRes.succeeded || 0;
+
+            loopMessages.push({ role: 'assistant', content: stepGenerated });
+            loopMessages.push({
+              role: 'user',
+              content:
+                `[Word 修改执行与复核数据]\n${execRes.verificationOutput}\n\n` +
+                '请核对以上修改后的文档与表格数据（检查合计金额、大小写一致性和相邻冲突项）。' +
+                '若全部符合用户要求，请直接输出简洁的完成说明与注意事项（可附 [[ref:...]] 定位标签），不要再输出 doc-action 代码块；若有失败项需要修正，可再发起一次修正。'
+            });
+            ui.body.innerHTML = (parsed.prose ? renderChatMarkdown(parsed.prose) : '') +
+              '<div class="chat-thinking" style="margin-top:6px;"><span class="spinner"></span><span>正在复核修改结果…</span></div>';
+            scrollToBottom(true);
+            continue;
+          }
+
+          break;
+        }
+
+        // 收尾渲染
+        if (stepCount > 0) {
+          ui.traceSummary.textContent = `已完成 ${stepCount} 步 Word 操作 · 耗时 ${formatElapsed(Date.now() - turnStart)}`;
+          ui.trace.open = false;
+        }
+
+        if (finalProse) {
+          ui.body.innerHTML = renderChatMarkdown(finalProse);
+        } else if (turnAppliedCount > 0) {
+          ui.body.innerHTML = `<p>已直接完成 ${turnAppliedCount} 项文档修改。</p>`;
+        } else if (manualEdits.length) {
+          ui.body.innerHTML = '<p>已为你生成以下文档修改方案，请确认后点击应用：</p>';
+        } else {
+          ui.body.innerHTML = renderChatMarkdown(lastGenerated);
+        }
+
+        if (turnAppliedCount > 0) {
+          renderAppliedUndoBar(ui.bubble, turnAppliedCount, turnUndoRecords);
+          showToast(`已完成 ${turnAppliedCount} 项文档修改`);
+        }
+        if (manualEdits.length) {
+          renderEditsSection(ui.bubble, manualEdits);
+        }
+        if (finalParseError) {
+          const errNote = document.createElement('div');
+          errNote.className = 'chat-edit-error';
+          errNote.style.marginTop = '6px';
+          errNote.textContent = finalParseError;
+          ui.bubble.appendChild(errNote);
+        }
+        appendMessageActions(ui.bubble, finalProse || lastGenerated);
+
+        const memoryNote = turnAppliedCount > 0
+          ? `[已直接修改文档 ${turnAppliedCount} 项]`
+          : (manualEdits.length ? `[已提供 ${manualEdits.length} 条修改建议]` : '');
+        const assistantMemory = [finalProse || lastGenerated, memoryNote].filter(Boolean).join('\n').trim();
+        chatHistory.push({ role: 'user', content: text });
+        chatHistory.push({ role: 'assistant', content: assistantMemory });
+        scrollToBottom(true);
+      } catch (err) {
+        ui.pendingNote.hidden = true;
+        if (stepCount > 0) {
+          ui.traceSummary.textContent = `已执行 ${stepCount} 步 Word 操作 · 耗时 ${formatElapsed(Date.now() - turnStart)}`;
+        }
+        if (finalProse || lastGenerated) {
+          const partial = WordDocChat.parseAgentTurn(lastGenerated);
+          const shown = finalProse || partial.prose || lastGenerated;
+          ui.body.innerHTML = renderChatMarkdown(shown + '\n\n*（已停止生成）*');
+          if (turnAppliedCount > 0) renderAppliedUndoBar(ui.bubble, turnAppliedCount, turnUndoRecords);
+          appendMessageActions(ui.bubble, shown);
+          chatHistory.push({ role: 'user', content: text });
+          chatHistory.push({ role: 'assistant', content: shown });
+        } else {
+          ui.bubble.classList.add('is-error');
+          ui.body.textContent = err.message || '请求失败';
+          showToast(err.message || '请求失败', 'error', 5000);
+        }
+        scrollToBottom(true);
+      } finally {
+        chatAgentController = null;
+        if (!activeRequest && stopBtn) stopBtn.hidden = true;
+      }
+    }
+
+    // 委托点击：支持点击 [[ref:...]] 定位标签直接跳转 Word 对应表格单元格或段落
+    messagesEl.addEventListener('click', async (e) => {
+      const pill = e.target.closest?.('.doc-ref-pill');
+      if (!pill) return;
+      const refSpec = pill.dataset.docRef;
+      if (!refSpec) return;
+      try {
+        await WordDocChat.navigateToRef(refSpec, { Word: typeof Word !== 'undefined' ? Word : null });
+        showToast(`已定位到：${pill.textContent.replace(/^⌖\s*/, '')}`);
+      } catch (err) {
+        showToast(err.message || '定位失败', 'warn', 3500);
+      }
+    });
+
+    includeDocToggle?.addEventListener('change', updateDocMetaIdle);
+
+    clearBtn?.addEventListener('click', () => {
+      if (activeRequest || chatAgentController) {
+        showToast('请先等待或停止当前生成', 'warn');
+        return;
+      }
+      chatHistory = [];
+      messagesEl.querySelectorAll('.chat-msg').forEach(node => node.remove());
+      if (emptyState) emptyState.hidden = false;
+      updateDocMetaIdle();
+      chatInput.focus();
+      showToast('已开启新对话');
+    });
+
+    starterBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const prompt = btn.dataset.prompt || btn.textContent || '';
+        sendChatMessage(prompt);
+      });
+    });
+
+    sendBtn.addEventListener('click', () => sendChatMessage());
+    chatInput.addEventListener('input', autoResizeInput);
+    chatInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        sendChatMessage();
+      }
+    });
+
+    updateDocMetaIdle();
+  }
+
   // ==========================================
   // 模型 API 调用引擎
   // ==========================================
-  async function callKimi({ messages, onStreamChunk, temperature, review = false, systemOverride = '' }) {
+  async function callKimi({ messages, onStreamChunk, temperature, review = false, systemOverride = '', parentSignal = null }) {
     if (activeRequest || formattingBusy) throw new Error('已有任务正在执行，请等待或停止');
+    if (parentSignal?.aborted) throw new Error('生成已停止');
     if (!config.apiKey && !config.accessToken) throw new Error('请先点击右上角设置图标配置 API Key');
     const controller = new AbortController();
     activeRequest = controller;
     const stop = document.getElementById('btnStopGeneration');
     if (stop) stop.hidden = false;
+    const onParentAbort = () => controller.abort();
+    parentSignal?.addEventListener('abort', onParentAbort, { once: true });
     const timer = setTimeout(() => controller.abort(), 60000);
     try {
       const res = await fetch('/api/chat', {
@@ -483,8 +1335,9 @@
       throw error;
     } finally {
       clearTimeout(timer);
+      parentSignal?.removeEventListener('abort', onParentAbort);
       activeRequest = null;
-      if (stop) stop.hidden = true;
+      if (stop && !chatAgentController) stop.hidden = true;
     }
   }
 
@@ -612,7 +1465,7 @@
 
     async function executeSelectionAction(actType, customPrompt = '', overrideSource = null) {
       // 互斥时必须给出提示，否则用户会以为按钮坏了
-      if (activeRequest) {
+      if (activeRequest || chatAgentController) {
         showToast('已有 AI 修改任务在进行，请等待完成或点击「停止」', 'warn');
         return;
       }
@@ -778,7 +1631,7 @@
 
     // 逐条审阅修改建议
     document.getElementById('btnReviewSelection')?.addEventListener('click', async () => {
-      if (activeRequest) {
+      if (activeRequest || chatAgentController) {
         showToast('已有 AI 修改任务在进行，请等待完成或点击「停止」', 'warn');
         return;
       }
@@ -1178,7 +2031,7 @@
 
     async function execute(dryRun) {
       if (formattingBusy) return;
-      if (activeRequest) {
+      if (activeRequest || chatAgentController) {
         message('请先等待或停止当前 AI 修改任务。', true);
         return;
       }
