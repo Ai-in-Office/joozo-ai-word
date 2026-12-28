@@ -864,24 +864,35 @@
     return { all: items, top };
   }
 
-  function applyParagraphOp(para, op, normalized, mode, md, undoRecords, paragraphIndex) {
+  function applyParagraphOp(para, op, normalized, mode, md, state, paragraphIndex) {
     const oldText = String(para.text || '');
     if (op === 'delete') {
       para.delete();
+      if (paragraphIndex) {
+        state.undoRecords.push({ kind: 'paragraph_delete', paragraphIndex, oldText });
+      } else {
+        state.nonReversibleCount++;
+      }
+      state.paraData = null;
       return;
     }
     if (op === 'replace') {
       const formatted = formatForInsert(normalized.replacement, mode, md);
       if (formatted.isRich && typeof para.insertHtml === 'function') {
         para.insertHtml(formatted.value, 'Replace');
+        state.nonReversibleCount++;
+        state.paraData = null;
       } else {
         const lines = splitParagraphs(formatted.value);
         if (lines.length <= 1) {
-          para.insertText(lines[0] || '', 'Replace');
-          undoRecords.push({ kind: 'paragraph_replace', paragraphIndex, oldText, newText: lines[0] || '' });
+          const nextText = lines[0] || '';
+          para.insertText(nextText, 'Replace');
+          state.undoRecords.push({ kind: 'paragraph_replace', paragraphIndex, oldText, newText: nextText });
         } else {
           para.insertText(lines[0], 'Replace');
           insertParagraphList(para, lines.slice(1), 'After');
+          state.nonReversibleCount++;
+          state.paraData = null;
         }
       }
       return;
@@ -890,19 +901,534 @@
       const formatted = formatForInsert(normalized.content, mode, md);
       if (formatted.isRich && typeof para.insertHtml === 'function') {
         para.insertHtml(formatted.value, 'After');
+        state.nonReversibleCount++;
       } else {
-        insertParagraphList(para, splitParagraphs(formatted.value), 'After');
+        const lines = splitParagraphs(formatted.value);
+        insertParagraphList(para, lines, 'After');
+        if (paragraphIndex && lines.length) {
+          state.undoRecords.push({ kind: 'paragraphs_inserted_near', position: 'after', anchorText: oldText.trim(), texts: lines });
+        } else if (lines.length) {
+          state.nonReversibleCount++;
+        }
       }
+      state.paraData = null;
       return;
     }
     if (op === 'insert_before') {
       const formatted = formatForInsert(normalized.content, mode, md);
       if (formatted.isRich && typeof para.insertHtml === 'function') {
         para.insertHtml(formatted.value, 'Before');
+        state.nonReversibleCount++;
       } else {
-        insertParagraphList(para, splitParagraphs(formatted.value), 'Before');
+        const lines = splitParagraphs(formatted.value);
+        insertParagraphList(para, lines, 'Before');
+        if (paragraphIndex && lines.length) {
+          state.undoRecords.push({ kind: 'paragraphs_inserted_near', position: 'before', anchorText: oldText.trim(), texts: lines });
+        } else if (lines.length) {
+          state.nonReversibleCount++;
+        }
+      }
+      state.paraData = null;
+    }
+  }
+
+  function applySubstringOnParagraph(para, origText, target, normalized, md, state, paragraphIndex) {
+    const idx = origText.indexOf(target);
+    if (idx === -1) return false;
+    let nextText = origText;
+    if (normalized.op === 'delete') {
+      nextText = origText.slice(0, idx) + origText.slice(idx + target.length);
+    } else if (normalized.op === 'replace') {
+      const plainRep = formatForInsert(normalized.replacement, 'plain', md).value;
+      nextText = origText.slice(0, idx) + plainRep + origText.slice(idx + target.length);
+    } else if (normalized.op === 'insert_after') {
+      const plainContent = formatForInsert(normalized.content, 'plain', md).value;
+      nextText = origText.slice(0, idx + target.length) + plainContent + origText.slice(idx + target.length);
+    } else if (normalized.op === 'insert_before') {
+      const plainContent = formatForInsert(normalized.content, 'plain', md).value;
+      nextText = origText.slice(0, idx) + plainContent + origText.slice(idx);
+    }
+    para.insertText(nextText, 'Replace');
+    state.undoRecords.push({
+      kind: 'paragraph_replace',
+      paragraphIndex: paragraphIndex || null,
+      oldText: origText,
+      newText: nextText
+    });
+    return true;
+  }
+
+  async function applyNormalizedEditInCtx(ctx, normalized, state, options) {
+    const body = ctx.document.body;
+    const { mode, md } = options;
+
+    function markChangedCell(tIdx, r, c) {
+      state.affectedTables.add(tIdx);
+      if (!state.changedCellCoords.has(tIdx)) state.changedCellCoords.set(tIdx, new Set());
+      state.changedCellCoords.get(tIdx).add(`${r},${c}`);
+    }
+
+    async function getTopTables() {
+      if (!state.topTables) state.topTables = await loadTopLevelTablesInCtx(ctx);
+      return state.topTables;
+    }
+
+    async function getParaData() {
+      if (!state.paraData) state.paraData = await loadTopLevelParagraphsInCtx(ctx);
+      return state.paraData;
+    }
+
+    // === 表格类操作 ===
+    if (normalized.op === 'set_cell' || normalized.op === 'set_cells') {
+      const topTables = await getTopTables();
+      if (!topTables.length) throw new Error('当前文档中没有可修改的表格');
+      if (normalized.tableIndex < 1 || normalized.tableIndex > topTables.length) {
+        throw new Error(`表格编号 T${normalized.tableIndex} 超出范围（当前文档共有 ${topTables.length} 个顶层表格，编号 1–${topTables.length}）`);
+      }
+      const table = topTables[normalized.tableIndex - 1];
+      const cellUpdates = normalized.op === 'set_cell'
+        ? [{ row: normalized.row, col: normalized.col, value: normalized.value }]
+        : normalized.cells;
+
+      const targets = cellUpdates.map(u => {
+        const cell = typeof table.getCellOrNullObject === 'function'
+          ? table.getCellOrNullObject(u.row, u.col)
+          : table.getCell(u.row, u.col);
+        if (cell && typeof cell.load === 'function') cell.load('isNullObject');
+        if (cell && cell.body && typeof cell.body.load === 'function') cell.body.load('text');
+        return { ...u, cell };
+      });
+      await ctx.sync();
+
+      for (const item of targets) {
+        if (!item.cell || item.cell.isNullObject) {
+          const actualRow = Array.isArray(table.values) && Array.isArray(table.values[item.row])
+            ? `该行实际列数为 ${table.values[item.row].length}`
+            : '可能超出行列范围或存在合并单元格';
+          throw new Error(`表格 T${normalized.tableIndex} 的单元格 [R${item.row}, C${item.col}] 不存在（${actualRow}）`);
+        }
+        const oldValue = formatCellValue(item.cell.body ? item.cell.body.text : '');
+        item.cell.body.insertText(String(item.value), 'Replace');
+        state.undoRecords.push({
+          kind: 'cell',
+          tableIndex: normalized.tableIndex,
+          row: item.row,
+          col: item.col,
+          oldValue,
+          newValue: String(item.value)
+        });
+        markChangedCell(normalized.tableIndex, item.row, item.col);
+      }
+      await ctx.sync();
+      return;
+    }
+
+    if (normalized.op === 'add_table_rows') {
+      const topTables = await getTopTables();
+      if (normalized.tableIndex < 1 || normalized.tableIndex > topTables.length) {
+        throw new Error(`表格编号 T${normalized.tableIndex} 超出范围（共有 ${topTables.length} 个表格）`);
+      }
+      const table = topTables[normalized.tableIndex - 1];
+      if (typeof table.addRows !== 'function') throw new Error('当前 Word 环境不支持新增表格行');
+      const prevRowCount = typeof table.rowCount === 'number'
+        ? table.rowCount
+        : (Array.isArray(table.values) ? table.values.length : 0);
+      table.addRows(normalized.position === 'start' ? 'Start' : 'End', normalized.rows.length, normalized.rows);
+      state.undoRecords.push({
+        kind: 'table_add_rows',
+        tableIndex: normalized.tableIndex,
+        position: normalized.position,
+        count: normalized.rows.length,
+        prevRowCount
+      });
+      state.affectedTables.add(normalized.tableIndex);
+      state.topTables = null;
+      await ctx.sync();
+      return;
+    }
+
+    if (normalized.op === 'delete_table_rows') {
+      const topTables = await getTopTables();
+      if (normalized.tableIndex < 1 || normalized.tableIndex > topTables.length) {
+        throw new Error(`表格编号 T${normalized.tableIndex} 超出范围（共有 ${topTables.length} 个表格）`);
+      }
+      const table = topTables[normalized.tableIndex - 1];
+      if (typeof table.deleteRows !== 'function') throw new Error('当前 Word 环境不支持删除表格行');
+      const prevRowCount = typeof table.rowCount === 'number'
+        ? table.rowCount
+        : (Array.isArray(table.values) ? table.values.length : 0);
+      if (prevRowCount > 0 && normalized.rowIndex >= prevRowCount) {
+        throw new Error(`行号 R${normalized.rowIndex} 超出表格 T${normalized.tableIndex} 行数（共 ${prevRowCount} 行）`);
+      }
+      const rawValues = Array.isArray(table.values) ? table.values : [];
+      const deletedRows = rawValues
+        .slice(normalized.rowIndex, normalized.rowIndex + normalized.count)
+        .map(row => (Array.isArray(row) ? row.map(c => formatCellValue(c)) : []));
+      table.deleteRows(normalized.rowIndex, normalized.count);
+      const canRestoreAtEdge = deletedRows.length > 0 && (
+        normalized.rowIndex === 0 || normalized.rowIndex + deletedRows.length >= prevRowCount
+      );
+      if (canRestoreAtEdge) {
+        state.undoRecords.push({
+          kind: 'table_delete_rows',
+          tableIndex: normalized.tableIndex,
+          position: normalized.rowIndex === 0 ? 'start' : 'end',
+          rows: deletedRows
+        });
+      } else {
+        state.nonReversibleCount++;
+      }
+      state.affectedTables.add(normalized.tableIndex);
+      state.topTables = null;
+      await ctx.sync();
+      return;
+    }
+
+    if (normalized.op === 'insert_table') {
+      const cols = normalized.rows.reduce((m, r) => Math.max(m, r.length), 1);
+      const padded = normalized.rows.map(r => {
+        const copy = r.slice(0, cols);
+        while (copy.length < cols) copy.push('');
+        return copy;
+      });
+      if (normalized.position === 'after' && normalized.target) {
+        const { all } = await getParaData();
+        const match = all.find(p => String(p.text || '').trim() === normalized.target)
+          || all.find(p => String(p.text || '').includes(normalized.target));
+        if (!match) throw new Error('未在当前文档中找到插入表格的定位原文');
+        if (typeof match.insertTable === 'function') {
+          match.insertTable(padded.length, cols, 'After', padded);
+        } else {
+          body.insertTable(padded.length, cols, 'End', padded);
+        }
+      } else {
+        body.insertTable(padded.length, cols, normalized.position === 'start' ? 'Start' : 'End', padded);
+      }
+      state.nonReversibleCount++;
+      state.topTables = null;
+      state.paraData = null;
+      await ctx.sync();
+      return;
+    }
+
+    // === 正文追加 / 文首插入 ===
+    if (normalized.op === 'append' || normalized.op === 'prepend') {
+      const location = normalized.op === 'append' ? 'End' : 'Start';
+      const formatted = formatForInsert(normalized.content, mode, md);
+      if (formatted.isRich && typeof body.insertHtml === 'function') {
+        body.insertHtml(formatted.value, location);
+        state.nonReversibleCount++;
+      } else {
+        const lines = splitParagraphs(formatted.value);
+        const toInsert = lines.length ? lines : [formatted.value];
+        insertParagraphList(body, toInsert, location);
+        state.undoRecords.push({
+          kind: 'paragraphs_inserted',
+          position: normalized.op === 'append' ? 'end' : 'start',
+          texts: toInsert
+        });
+      }
+      state.paraData = null;
+      await ctx.sync();
+      return;
+    }
+
+    // === 正文定位修改 ===
+    const { all: items, top: topItems } = await getParaData();
+    const target = normalized.target;
+    const targetLines = splitParagraphs(target);
+
+    // 0. 指定 paragraphIndex 时优先定向匹配（解决重复段落消歧，支持 >255 字子串回退）
+    if (normalized.paragraphIndex && normalized.paragraphIndex <= topItems.length) {
+      const p = topItems[normalized.paragraphIndex - 1];
+      const pText = String(p.text || '');
+      if (pText.trim() === target) {
+        applyParagraphOp(p, normalized.op, normalized, mode, md, state, normalized.paragraphIndex);
+        await ctx.sync();
+        return;
+      }
+      if (countSubstringOccurrences(pText, target) === 1) {
+        if (target.length <= 255 && typeof p.search === 'function') {
+          const matches = p.search(target, {
+            matchCase: true, matchWholeWord: false, matchWildcards: false, ignorePunct: false, ignoreSpace: false
+          });
+          matches.load('items/text');
+          await ctx.sync();
+          if (matches.items && matches.items.length === 1) {
+            const range = matches.items[0];
+            if (normalized.op === 'delete') {
+              range.insertText('', 'Replace');
+              state.undoRecords.push({
+                kind: 'paragraph_replace',
+                paragraphIndex: normalized.paragraphIndex,
+                oldText: pText,
+                newText: pText.replace(target, '')
+              });
+            } else if (normalized.op === 'replace') {
+              const formatted = formatForInsert(normalized.replacement, mode, md);
+              if (formatted.isRich && typeof range.insertHtml === 'function') {
+                range.insertHtml(formatted.value, 'Replace');
+                state.nonReversibleCount++;
+              } else {
+                range.insertText(formatted.value, 'Replace');
+                state.undoRecords.push({
+                  kind: 'paragraph_replace',
+                  paragraphIndex: normalized.paragraphIndex,
+                  oldText: pText,
+                  newText: pText.replace(target, formatted.value)
+                });
+              }
+            } else if (normalized.op === 'insert_after') {
+              const formatted = formatForInsert(normalized.content, mode, md);
+              if (formatted.isRich && typeof range.insertHtml === 'function') {
+                range.insertHtml(formatted.value, 'After');
+                state.nonReversibleCount++;
+              } else {
+                range.insertText(formatted.value, 'After');
+                state.undoRecords.push({
+                  kind: 'paragraph_replace',
+                  paragraphIndex: normalized.paragraphIndex,
+                  oldText: pText,
+                  newText: pText.replace(target, target + formatted.value)
+                });
+              }
+            } else if (normalized.op === 'insert_before') {
+              const formatted = formatForInsert(normalized.content, mode, md);
+              if (formatted.isRich && typeof range.insertHtml === 'function') {
+                range.insertHtml(formatted.value, 'Before');
+                state.nonReversibleCount++;
+              } else {
+                range.insertText(formatted.value, 'Before');
+                state.undoRecords.push({
+                  kind: 'paragraph_replace',
+                  paragraphIndex: normalized.paragraphIndex,
+                  oldText: pText,
+                  newText: pText.replace(target, formatted.value + target)
+                });
+              }
+            }
+            await ctx.sync();
+            return;
+          }
+        }
+        // 超长子串（>255 字）或 search 不可用时，直接在定向段落内替换
+        if (applySubstringOnParagraph(p, pText, target, normalized, md, state, normalized.paragraphIndex)) {
+          await ctx.sync();
+          return;
+        }
       }
     }
+
+    // 1. 多段落连续匹配（target 含换行）
+    if (targetLines.length > 1) {
+      const nonEmpty = items.filter(p => String(p.text || '').trim().length > 0);
+      const multiMatches = [];
+      for (let i = 0; i <= nonEmpty.length - targetLines.length; i++) {
+        let ok = true;
+        for (let j = 0; j < targetLines.length; j++) {
+          if (String(nonEmpty[i + j].text || '').trim() !== targetLines[j].trim()) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok) multiMatches.push(nonEmpty.slice(i, i + targetLines.length));
+      }
+      if (multiMatches.length > 1) {
+        throw new Error(`文档中存在 ${multiMatches.length} 处相同的多段匹配，无法唯一定位`);
+      }
+      if (multiMatches.length === 1) {
+        const matched = multiMatches[0];
+        const first = matched[0];
+        const last = matched[matched.length - 1];
+        if (normalized.op === 'delete') {
+          for (let i = matched.length - 1; i >= 0; i--) matched[i].delete();
+        } else if (normalized.op === 'replace') {
+          const formatted = formatForInsert(normalized.replacement, mode, md);
+          const lines = splitParagraphs(formatted.value);
+          if (formatted.isRich && typeof first.insertHtml === 'function') {
+            first.insertHtml(formatted.value, 'Replace');
+          } else if (lines.length <= 1) {
+            first.insertText(lines[0] || '', 'Replace');
+          } else {
+            first.insertText(lines[0], 'Replace');
+            insertParagraphList(first, lines.slice(1), 'After');
+          }
+          for (let i = matched.length - 1; i >= 1; i--) matched[i].delete();
+        } else if (normalized.op === 'insert_after') {
+          const formatted = formatForInsert(normalized.content, mode, md);
+          if (formatted.isRich && typeof last.insertHtml === 'function') {
+            last.insertHtml(formatted.value, 'After');
+          } else {
+            insertParagraphList(last, splitParagraphs(formatted.value), 'After');
+          }
+        } else if (normalized.op === 'insert_before') {
+          const formatted = formatForInsert(normalized.content, mode, md);
+          if (formatted.isRich && typeof first.insertHtml === 'function') {
+            first.insertHtml(formatted.value, 'Before');
+          } else {
+            insertParagraphList(first, splitParagraphs(formatted.value), 'Before');
+          }
+        }
+        state.nonReversibleCount++;
+        state.paraData = null;
+        await ctx.sync();
+        return;
+      }
+    }
+
+    // 2. 单段精确整段匹配（不受 Word search 255 字符上限影响）
+    const fullMatches = items.filter(p => String(p.text || '').trim() === target);
+    if (fullMatches.length > 1) {
+      throw new Error(`文档中存在 ${fullMatches.length} 处完全相同的段落，无法唯一定位，请提供更多上下文`);
+    }
+    if (fullMatches.length === 1) {
+      const para = fullMatches[0];
+      const pIdx = topItems.indexOf(para);
+      applyParagraphOp(para, normalized.op, normalized, mode, md, state, pIdx >= 0 ? pIdx + 1 : null);
+      await ctx.sync();
+      return;
+    }
+
+    // 3. 单段子串匹配
+    let totalSubMatches = 0;
+    let matchedPara = null;
+    for (const p of items) {
+      const pText = String(p.text || '');
+      const count = countSubstringOccurrences(pText, target);
+      if (count > 0) {
+        totalSubMatches += count;
+        matchedPara = p;
+      }
+    }
+    if (totalSubMatches > 1) {
+      throw new Error(`文档中出现 ${totalSubMatches} 处相同片段，无法唯一定位，请让 AI 提供更长上下文`);
+    }
+    if (totalSubMatches === 1 && matchedPara) {
+      const origText = String(matchedPara.text || '');
+      const pIdx = topItems.indexOf(matchedPara);
+      const paragraphIndex = pIdx >= 0 ? pIdx + 1 : null;
+      if (target.length <= 255 && typeof matchedPara.search === 'function') {
+        const matches = matchedPara.search(target, {
+          matchCase: true,
+          matchWholeWord: false,
+          matchWildcards: false,
+          ignorePunct: false,
+          ignoreSpace: false
+        });
+        matches.load('items/text');
+        await ctx.sync();
+        if (matches.items && matches.items.length === 1) {
+          const range = matches.items[0];
+          if (normalized.op === 'delete') {
+            range.insertText('', 'Replace');
+            state.undoRecords.push({
+              kind: 'paragraph_replace',
+              paragraphIndex,
+              oldText: origText,
+              newText: origText.replace(target, '')
+            });
+          } else if (normalized.op === 'replace') {
+            const formatted = formatForInsert(normalized.replacement, mode, md);
+            if (formatted.isRich && typeof range.insertHtml === 'function') {
+              range.insertHtml(formatted.value, 'Replace');
+              state.nonReversibleCount++;
+            } else {
+              range.insertText(formatted.value, 'Replace');
+              state.undoRecords.push({
+                kind: 'paragraph_replace',
+                paragraphIndex,
+                oldText: origText,
+                newText: origText.replace(target, formatted.value)
+              });
+            }
+          } else if (normalized.op === 'insert_after') {
+            const formatted = formatForInsert(normalized.content, mode, md);
+            if (formatted.isRich && typeof range.insertHtml === 'function') {
+              range.insertHtml(formatted.value, 'After');
+              state.nonReversibleCount++;
+            } else {
+              range.insertText(formatted.value, 'After');
+              state.undoRecords.push({
+                kind: 'paragraph_replace',
+                paragraphIndex,
+                oldText: origText,
+                newText: origText.replace(target, target + formatted.value)
+              });
+            }
+          } else if (normalized.op === 'insert_before') {
+            const formatted = formatForInsert(normalized.content, mode, md);
+            if (formatted.isRich && typeof range.insertHtml === 'function') {
+              range.insertHtml(formatted.value, 'Before');
+              state.nonReversibleCount++;
+            } else {
+              range.insertText(formatted.value, 'Before');
+              state.undoRecords.push({
+                kind: 'paragraph_replace',
+                paragraphIndex,
+                oldText: origText,
+                newText: origText.replace(target, formatted.value + target)
+              });
+            }
+          }
+          await ctx.sync();
+          return;
+        }
+      }
+
+      // 超长子串（>255 字）或 search 不可用时，按整段安全替换
+      if (applySubstringOnParagraph(matchedPara, origText, target, normalized, md, state, paragraphIndex)) {
+        await ctx.sync();
+        return;
+      }
+    }
+
+    // 4. 兜底全文 search（兼容表格单元格等特殊范围，受限于 255 字符）
+    if (target.length <= 255 && typeof body.search === 'function') {
+      const matches = body.search(target, {
+        matchCase: true,
+        matchWholeWord: false,
+        matchWildcards: false,
+        ignorePunct: false,
+        ignoreSpace: false
+      });
+      matches.load('items/text');
+      await ctx.sync();
+      if (matches.items && matches.items.length > 1) {
+        throw new Error(`文档中存在 ${matches.items.length} 处匹配，无法唯一定位`);
+      }
+      if (matches.items && matches.items.length === 1) {
+        const range = matches.items[0];
+        if (normalized.op === 'delete') {
+          range.insertText('', 'Replace');
+        } else if (normalized.op === 'replace') {
+          const formatted = formatForInsert(normalized.replacement, mode, md);
+          if (formatted.isRich && typeof range.insertHtml === 'function') {
+            range.insertHtml(formatted.value, 'Replace');
+          } else {
+            range.insertText(formatted.value, 'Replace');
+          }
+        } else if (normalized.op === 'insert_after') {
+          const formatted = formatForInsert(normalized.content, mode, md);
+          if (formatted.isRich && typeof range.insertHtml === 'function') {
+            range.insertHtml(formatted.value, 'After');
+          } else {
+            range.insertText(formatted.value, 'After');
+          }
+        } else if (normalized.op === 'insert_before') {
+          const formatted = formatForInsert(normalized.content, mode, md);
+          if (formatted.isRich && typeof range.insertHtml === 'function') {
+            range.insertHtml(formatted.value, 'Before');
+          } else {
+            range.insertText(formatted.value, 'Before');
+          }
+        }
+        state.nonReversibleCount++;
+        await ctx.sync();
+        return;
+      }
+    }
+
+    throw new Error('未在当前文档中找到匹配原文（可能文档已被修改）');
   }
 
   async function applyEdit(edit, host, options = {}) {
@@ -912,427 +1438,70 @@
       throw new Error('当前未连接 Word，无法直接修改文档');
     }
 
-    const mode = options.mode === 'rich' ? 'rich' : 'plain';
-    const md = options.markdown || global.WordMarkdown || null;
-    const undoRecords = [];
-    const affectedTables = new Set();
-    const changedCellCoords = new Map(); // tableIndex -> Set("r,c")
-
-    function markChangedCell(tIdx, r, c) {
-      affectedTables.add(tIdx);
-      if (!changedCellCoords.has(tIdx)) changedCellCoords.set(tIdx, new Set());
-      changedCellCoords.get(tIdx).add(`${r},${c}`);
-    }
+    const execOpts = {
+      mode: options.mode === 'rich' ? 'rich' : 'plain',
+      md: options.markdown || global.WordMarkdown || null
+    };
+    const state = {
+      topTables: null,
+      paraData: null,
+      undoRecords: [],
+      affectedTables: new Set(),
+      changedCellCoords: new Map(),
+      nonReversibleCount: 0
+    };
 
     await host.Word.run(async ctx => {
-      const body = ctx.document.body;
-
-      // === 表格类操作 ===
-      if (normalized.op === 'set_cell' || normalized.op === 'set_cells') {
-        const topTables = await loadTopLevelTablesInCtx(ctx);
-        if (!topTables.length) throw new Error('当前文档中没有可修改的表格');
-        if (normalized.tableIndex < 1 || normalized.tableIndex > topTables.length) {
-          throw new Error(`表格编号 T${normalized.tableIndex} 超出范围（当前文档共有 ${topTables.length} 个顶层表格，编号 1–${topTables.length}）`);
-        }
-        const table = topTables[normalized.tableIndex - 1];
-        const cellUpdates = normalized.op === 'set_cell'
-          ? [{ row: normalized.row, col: normalized.col, value: normalized.value }]
-          : normalized.cells;
-
-        const targets = cellUpdates.map(u => {
-          const cell = typeof table.getCellOrNullObject === 'function'
-            ? table.getCellOrNullObject(u.row, u.col)
-            : table.getCell(u.row, u.col);
-          if (cell && typeof cell.load === 'function') cell.load('isNullObject');
-          if (cell && cell.body && typeof cell.body.load === 'function') cell.body.load('text');
-          return { ...u, cell };
-        });
-        await ctx.sync();
-
-        for (const item of targets) {
-          if (!item.cell || item.cell.isNullObject) {
-            const actualRow = Array.isArray(table.values) && Array.isArray(table.values[item.row])
-              ? `该行实际列数为 ${table.values[item.row].length}`
-              : '可能超出行列范围或存在合并单元格';
-            throw new Error(`表格 T${normalized.tableIndex} 的单元格 [R${item.row}, C${item.col}] 不存在（${actualRow}）`);
-          }
-          const oldValue = formatCellValue(item.cell.body ? item.cell.body.text : '');
-          item.cell.body.insertText(String(item.value), 'Replace');
-          undoRecords.push({
-            kind: 'cell',
-            tableIndex: normalized.tableIndex,
-            row: item.row,
-            col: item.col,
-            oldValue,
-            newValue: String(item.value)
-          });
-          markChangedCell(normalized.tableIndex, item.row, item.col);
-        }
-        await ctx.sync();
-        return;
-      }
-
-      if (normalized.op === 'add_table_rows') {
-        const topTables = await loadTopLevelTablesInCtx(ctx);
-        if (normalized.tableIndex < 1 || normalized.tableIndex > topTables.length) {
-          throw new Error(`表格编号 T${normalized.tableIndex} 超出范围（共有 ${topTables.length} 个表格）`);
-        }
-        const table = topTables[normalized.tableIndex - 1];
-        if (typeof table.addRows !== 'function') throw new Error('当前 Word 环境不支持新增表格行');
-        table.addRows(normalized.position === 'start' ? 'Start' : 'End', normalized.rows.length, normalized.rows);
-        affectedTables.add(normalized.tableIndex);
-        await ctx.sync();
-        return;
-      }
-
-      if (normalized.op === 'delete_table_rows') {
-        const topTables = await loadTopLevelTablesInCtx(ctx);
-        if (normalized.tableIndex < 1 || normalized.tableIndex > topTables.length) {
-          throw new Error(`表格编号 T${normalized.tableIndex} 超出范围（共有 ${topTables.length} 个表格）`);
-        }
-        const table = topTables[normalized.tableIndex - 1];
-        if (typeof table.deleteRows !== 'function') throw new Error('当前 Word 环境不支持删除表格行');
-        if (typeof table.rowCount === 'number' && normalized.rowIndex >= table.rowCount) {
-          throw new Error(`行号 R${normalized.rowIndex} 超出表格 T${normalized.tableIndex} 行数（共 ${table.rowCount} 行）`);
-        }
-        table.deleteRows(normalized.rowIndex, normalized.count);
-        affectedTables.add(normalized.tableIndex);
-        await ctx.sync();
-        return;
-      }
-
-      if (normalized.op === 'insert_table') {
-        const cols = normalized.rows.reduce((m, r) => Math.max(m, r.length), 1);
-        const padded = normalized.rows.map(r => {
-          const copy = r.slice(0, cols);
-          while (copy.length < cols) copy.push('');
-          return copy;
-        });
-        if (normalized.position === 'after' && normalized.target) {
-          const { all } = await loadTopLevelParagraphsInCtx(ctx);
-          const match = all.find(p => String(p.text || '').trim() === normalized.target)
-            || all.find(p => String(p.text || '').includes(normalized.target));
-          if (!match) throw new Error('未在当前文档中找到插入表格的定位原文');
-          if (typeof match.insertTable === 'function') {
-            match.insertTable(padded.length, cols, 'After', padded);
-          } else {
-            body.insertTable(padded.length, cols, 'End', padded);
-          }
-        } else {
-          body.insertTable(padded.length, cols, normalized.position === 'start' ? 'Start' : 'End', padded);
-        }
-        await ctx.sync();
-        return;
-      }
-
-      // === 正文追加 / 文首插入 ===
-      if (normalized.op === 'append' || normalized.op === 'prepend') {
-        const location = normalized.op === 'append' ? 'End' : 'Start';
-        const formatted = formatForInsert(normalized.content, mode, md);
-        if (formatted.isRich && typeof body.insertHtml === 'function') {
-          body.insertHtml(formatted.value, location);
-        } else {
-          const lines = splitParagraphs(formatted.value);
-          insertParagraphList(body, lines.length ? lines : [formatted.value], location);
-        }
-        await ctx.sync();
-        return;
-      }
-
-      // === 正文定位修改 ===
-      const { all: items, top: topItems } = await loadTopLevelParagraphsInCtx(ctx);
-      const target = normalized.target;
-      const targetLines = splitParagraphs(target);
-
-      // 0. 指定 paragraphIndex 时优先定向匹配（解决重复段落消歧）
-      if (normalized.paragraphIndex && normalized.paragraphIndex <= topItems.length) {
-        const p = topItems[normalized.paragraphIndex - 1];
-        const pText = String(p.text || '');
-        if (pText.trim() === target) {
-          applyParagraphOp(p, normalized.op, normalized, mode, md, undoRecords, normalized.paragraphIndex);
-          await ctx.sync();
-          return;
-        }
-        if (countSubstringOccurrences(pText, target) === 1) {
-          if (target.length <= 255 && typeof p.search === 'function') {
-            const matches = p.search(target, {
-              matchCase: true, matchWholeWord: false, matchWildcards: false, ignorePunct: false, ignoreSpace: false
-            });
-            matches.load('items/text');
-            await ctx.sync();
-            if (matches.items && matches.items.length === 1) {
-              const range = matches.items[0];
-              if (normalized.op === 'delete') {
-                range.insertText('', 'Replace');
-              } else if (normalized.op === 'replace') {
-                const formatted = formatForInsert(normalized.replacement, mode, md);
-                if (formatted.isRich && typeof range.insertHtml === 'function') range.insertHtml(formatted.value, 'Replace');
-                else range.insertText(formatted.value, 'Replace');
-                undoRecords.push({
-                  kind: 'paragraph_replace',
-                  paragraphIndex: normalized.paragraphIndex,
-                  oldText: pText,
-                  newText: pText.replace(target, formatForInsert(normalized.replacement, 'plain', md).value)
-                });
-              } else if (normalized.op === 'insert_after') {
-                const formatted = formatForInsert(normalized.content, mode, md);
-                if (formatted.isRich && typeof range.insertHtml === 'function') range.insertHtml(formatted.value, 'After');
-                else range.insertText(formatted.value, 'After');
-              } else if (normalized.op === 'insert_before') {
-                const formatted = formatForInsert(normalized.content, mode, md);
-                if (formatted.isRich && typeof range.insertHtml === 'function') range.insertHtml(formatted.value, 'Before');
-                else range.insertText(formatted.value, 'Before');
-              }
-              await ctx.sync();
-              return;
-            }
-          }
-        }
-      }
-
-      // 1. 多段落连续匹配（target 含换行）
-      if (targetLines.length > 1) {
-        const nonEmpty = items.filter(p => String(p.text || '').trim().length > 0);
-        const multiMatches = [];
-        for (let i = 0; i <= nonEmpty.length - targetLines.length; i++) {
-          let ok = true;
-          for (let j = 0; j < targetLines.length; j++) {
-            if (String(nonEmpty[i + j].text || '').trim() !== targetLines[j].trim()) {
-              ok = false;
-              break;
-            }
-          }
-          if (ok) multiMatches.push(nonEmpty.slice(i, i + targetLines.length));
-        }
-        if (multiMatches.length > 1) {
-          throw new Error(`文档中存在 ${multiMatches.length} 处相同的多段匹配，无法唯一定位`);
-        }
-        if (multiMatches.length === 1) {
-          const matched = multiMatches[0];
-          const first = matched[0];
-          const last = matched[matched.length - 1];
-          if (normalized.op === 'delete') {
-            for (let i = matched.length - 1; i >= 0; i--) matched[i].delete();
-          } else if (normalized.op === 'replace') {
-            const formatted = formatForInsert(normalized.replacement, mode, md);
-            const lines = splitParagraphs(formatted.value);
-            if (formatted.isRich && typeof first.insertHtml === 'function') {
-              first.insertHtml(formatted.value, 'Replace');
-            } else if (lines.length <= 1) {
-              first.insertText(lines[0] || '', 'Replace');
-            } else {
-              first.insertText(lines[0], 'Replace');
-              insertParagraphList(first, lines.slice(1), 'After');
-            }
-            for (let i = matched.length - 1; i >= 1; i--) matched[i].delete();
-          } else if (normalized.op === 'insert_after') {
-            const formatted = formatForInsert(normalized.content, mode, md);
-            if (formatted.isRich && typeof last.insertHtml === 'function') {
-              last.insertHtml(formatted.value, 'After');
-            } else {
-              insertParagraphList(last, splitParagraphs(formatted.value), 'After');
-            }
-          } else if (normalized.op === 'insert_before') {
-            const formatted = formatForInsert(normalized.content, mode, md);
-            if (formatted.isRich && typeof first.insertHtml === 'function') {
-              first.insertHtml(formatted.value, 'Before');
-            } else {
-              insertParagraphList(first, splitParagraphs(formatted.value), 'Before');
-            }
-          }
-          await ctx.sync();
-          return;
-        }
-      }
-
-      // 2. 单段精确整段匹配（不受 Word search 255 字符上限影响）
-      const fullMatches = items.filter(p => String(p.text || '').trim() === target);
-      if (fullMatches.length > 1) {
-        throw new Error(`文档中存在 ${fullMatches.length} 处完全相同的段落，无法唯一定位，请提供更多上下文`);
-      }
-      if (fullMatches.length === 1) {
-        const para = fullMatches[0];
-        const pIdx = topItems.indexOf(para);
-        applyParagraphOp(para, normalized.op, normalized, mode, md, undoRecords, pIdx >= 0 ? pIdx + 1 : null);
-        await ctx.sync();
-        return;
-      }
-
-      // 3. 单段子串匹配
-      let totalSubMatches = 0;
-      let matchedPara = null;
-      for (const p of items) {
-        const pText = String(p.text || '');
-        const count = countSubstringOccurrences(pText, target);
-        if (count > 0) {
-          totalSubMatches += count;
-          matchedPara = p;
-        }
-      }
-      if (totalSubMatches > 1) {
-        throw new Error(`文档中出现 ${totalSubMatches} 处相同片段，无法唯一定位，请让 AI 提供更长上下文`);
-      }
-      if (totalSubMatches === 1 && matchedPara) {
-        const origText = String(matchedPara.text || '');
-        const pIdx = topItems.indexOf(matchedPara);
-        if (target.length <= 255 && typeof matchedPara.search === 'function') {
-          const matches = matchedPara.search(target, {
-            matchCase: true,
-            matchWholeWord: false,
-            matchWildcards: false,
-            ignorePunct: false,
-            ignoreSpace: false
-          });
-          matches.load('items/text');
-          await ctx.sync();
-          if (matches.items && matches.items.length === 1) {
-            const range = matches.items[0];
-            if (normalized.op === 'delete') {
-              range.insertText('', 'Replace');
-            } else if (normalized.op === 'replace') {
-              const formatted = formatForInsert(normalized.replacement, mode, md);
-              if (formatted.isRich && typeof range.insertHtml === 'function') {
-                range.insertHtml(formatted.value, 'Replace');
-              } else {
-                range.insertText(formatted.value, 'Replace');
-              }
-              undoRecords.push({
-                kind: 'paragraph_replace',
-                paragraphIndex: pIdx >= 0 ? pIdx + 1 : null,
-                oldText: origText,
-                newText: origText.replace(target, formatForInsert(normalized.replacement, 'plain', md).value)
-              });
-            } else if (normalized.op === 'insert_after') {
-              const formatted = formatForInsert(normalized.content, mode, md);
-              if (formatted.isRich && typeof range.insertHtml === 'function') {
-                range.insertHtml(formatted.value, 'After');
-              } else {
-                range.insertText(formatted.value, 'After');
-              }
-            } else if (normalized.op === 'insert_before') {
-              const formatted = formatForInsert(normalized.content, mode, md);
-              if (formatted.isRich && typeof range.insertHtml === 'function') {
-                range.insertHtml(formatted.value, 'Before');
-              } else {
-                range.insertText(formatted.value, 'Before');
-              }
-            }
-            await ctx.sync();
-            return;
-          }
-        }
-
-        // 超长子串（>255 字）或 search 不可用时，按整段安全替换
-        const idx = origText.indexOf(target);
-        if (idx !== -1) {
-          let nextText = origText;
-          if (normalized.op === 'delete') {
-            nextText = origText.slice(0, idx) + origText.slice(idx + target.length);
-          } else if (normalized.op === 'replace') {
-            const plainRep = formatForInsert(normalized.replacement, 'plain', md).value;
-            nextText = origText.slice(0, idx) + plainRep + origText.slice(idx + target.length);
-            undoRecords.push({
-              kind: 'paragraph_replace',
-              paragraphIndex: pIdx >= 0 ? pIdx + 1 : null,
-              oldText: origText,
-              newText: nextText
-            });
-          } else if (normalized.op === 'insert_after') {
-            const plainContent = formatForInsert(normalized.content, 'plain', md).value;
-            nextText = origText.slice(0, idx + target.length) + plainContent + origText.slice(idx + target.length);
-          } else if (normalized.op === 'insert_before') {
-            const plainContent = formatForInsert(normalized.content, 'plain', md).value;
-            nextText = origText.slice(0, idx) + plainContent + origText.slice(idx);
-          }
-          matchedPara.insertText(nextText, 'Replace');
-          await ctx.sync();
-          return;
-        }
-      }
-
-      // 4. 兜底全文 search（兼容表格单元格等特殊范围，受限于 255 字符）
-      if (target.length <= 255 && typeof body.search === 'function') {
-        const matches = body.search(target, {
-          matchCase: true,
-          matchWholeWord: false,
-          matchWildcards: false,
-          ignorePunct: false,
-          ignoreSpace: false
-        });
-        matches.load('items/text');
-        await ctx.sync();
-        if (matches.items && matches.items.length > 1) {
-          throw new Error(`文档中存在 ${matches.items.length} 处匹配，无法唯一定位`);
-        }
-        if (matches.items && matches.items.length === 1) {
-          const range = matches.items[0];
-          if (normalized.op === 'delete') {
-            range.insertText('', 'Replace');
-          } else if (normalized.op === 'replace') {
-            const formatted = formatForInsert(normalized.replacement, mode, md);
-            if (formatted.isRich && typeof range.insertHtml === 'function') {
-              range.insertHtml(formatted.value, 'Replace');
-            } else {
-              range.insertText(formatted.value, 'Replace');
-            }
-          } else if (normalized.op === 'insert_after') {
-            const formatted = formatForInsert(normalized.content, mode, md);
-            if (formatted.isRich && typeof range.insertHtml === 'function') {
-              range.insertHtml(formatted.value, 'After');
-            } else {
-              range.insertText(formatted.value, 'After');
-            }
-          } else if (normalized.op === 'insert_before') {
-            const formatted = formatForInsert(normalized.content, mode, md);
-            if (formatted.isRich && typeof range.insertHtml === 'function') {
-              range.insertHtml(formatted.value, 'Before');
-            } else {
-              range.insertText(formatted.value, 'Before');
-            }
-          }
-          await ctx.sync();
-          return;
-        }
-      }
-
-      throw new Error('未在当前文档中找到匹配原文（可能文档已被修改）');
+      await applyNormalizedEditInCtx(ctx, normalized, state, execOpts);
     });
 
     return {
-      undoRecords,
-      affectedTables: [...affectedTables],
-      changedCellCoords
+      undoRecords: state.undoRecords,
+      affectedTables: [...state.affectedTables],
+      changedCellCoords: state.changedCellCoords,
+      nonReversibleCount: state.nonReversibleCount
     };
   }
 
   async function applyEdits(edits, host, options = {}) {
     const list = normalizeEditList(edits);
     const results = [];
-    const undoRecords = [];
-    const affectedTables = new Set();
-    const changedByTable = new Map();
+    const execOpts = {
+      mode: options.mode === 'rich' ? 'rich' : 'plain',
+      md: options.markdown || global.WordMarkdown || null
+    };
+    const state = {
+      topTables: null,
+      paraData: null,
+      undoRecords: [],
+      affectedTables: new Set(),
+      changedCellCoords: new Map(),
+      nonReversibleCount: 0
+    };
     let succeeded = 0;
     let failed = 0;
 
-    for (let i = 0; i < list.length; i++) {
-      const edit = list[i];
-      try {
-        const res = await applyEdit(edit, host, options);
-        succeeded++;
-        if (res && Array.isArray(res.undoRecords)) undoRecords.push(...res.undoRecords);
-        if (res && Array.isArray(res.affectedTables)) {
-          for (const tIdx of res.affectedTables) affectedTables.add(tIdx);
+    if (list.length > 0) {
+      if (!host || !host.Word || typeof host.Word.run !== 'function') {
+        for (let i = 0; i < list.length; i++) {
+          failed++;
+          results.push({ index: i + 1, op: list[i].op, ok: false, reason: list[i].reason || '', error: '当前未连接 Word，无法直接修改文档' });
         }
-        if (res && res.changedCellCoords) {
-          for (const [tIdx, coords] of res.changedCellCoords.entries()) {
-            if (!changedByTable.has(tIdx)) changedByTable.set(tIdx, new Set());
-            for (const c of coords) changedByTable.get(tIdx).add(c);
+      } else {
+        // 合并到单次 Word.run 中执行，复用已加载的段落/表格引用并保持 Word 原子撤销栈
+        await host.Word.run(async ctx => {
+          for (let i = 0; i < list.length; i++) {
+            const edit = list[i];
+            try {
+              await applyNormalizedEditInCtx(ctx, edit, state, execOpts);
+              succeeded++;
+              results.push({ index: i + 1, op: edit.op, ok: true, reason: edit.reason || '' });
+            } catch (err) {
+              failed++;
+              results.push({ index: i + 1, op: edit.op, ok: false, reason: edit.reason || '', error: err.message });
+            }
           }
-        }
-        results.push({ index: i + 1, op: edit.op, ok: true, reason: edit.reason || '' });
-      } catch (err) {
-        failed++;
-        results.push({ index: i + 1, op: edit.op, ok: false, reason: edit.reason || '', error: err.message });
+        });
       }
     }
 
@@ -1349,15 +1518,15 @@
       );
     }
 
-    if (affectedTables.size > 0 && host && host.Word) {
+    if (state.affectedTables.size > 0 && host && host.Word) {
       try {
         const postDoc = await loadStructuredDocument(host);
         verifyLines.push('\n【修改后表格复核快照】');
-        for (const tIdx of [...affectedTables].sort((a, b) => a - b)) {
+        for (const tIdx of [...state.affectedTables].sort((a, b) => a - b)) {
           const tInfo = postDoc.topTables.find(t => t.index === tIdx);
           if (!tInfo) continue;
           verifyLines.push(formatTableSnapshot(tInfo, { maxRows: 80 }));
-          tablePreviews.push(buildTablePreview(tInfo, changedByTable.get(tIdx) || null));
+          tablePreviews.push(buildTablePreview(tInfo, state.changedCellCoords.get(tIdx) || null));
         }
       } catch (_) {}
     }
@@ -1371,7 +1540,8 @@
       results,
       succeeded,
       failed,
-      undoRecords,
+      undoRecords: state.undoRecords,
+      nonReversibleCount: state.nonReversibleCount,
       tablePreviews,
       verificationOutput
     };
@@ -1530,51 +1700,132 @@
     let restored = 0;
     await host.Word.run(async ctx => {
       const reversed = undoRecords.slice().reverse();
-      const needsTables = reversed.some(r => r && r.kind === 'cell');
-      const needsParas = reversed.some(r => r && r.kind === 'paragraph_replace');
+      let topTables = null;
+      let paraData = null;
 
-      const topTables = needsTables ? await loadTopLevelTablesInCtx(ctx) : [];
-      const paraData = needsParas ? await loadTopLevelParagraphsInCtx(ctx) : { all: [], top: [] };
+      async function getTopTables() {
+        if (!topTables) topTables = await loadTopLevelTablesInCtx(ctx);
+        return topTables;
+      }
 
-      const cellOps = [];
+      async function getParaData() {
+        if (!paraData) paraData = await loadTopLevelParagraphsInCtx(ctx);
+        return paraData;
+      }
+
+      const pendingCells = [];
+      async function flushPendingCells() {
+        if (!pendingCells.length) return;
+        await ctx.sync();
+        for (const { rec, cell } of pendingCells) {
+          if (!cell || cell.isNullObject) continue;
+          cell.body.insertText(rec.oldValue, 'Replace');
+          restored++;
+        }
+        pendingCells.length = 0;
+        await ctx.sync();
+      }
+
       for (const rec of reversed) {
         if (!rec) continue;
         if (rec.kind === 'cell') {
-          const table = topTables[rec.tableIndex - 1];
+          const tables = await getTopTables();
+          const table = tables[rec.tableIndex - 1];
           if (!table) continue;
           const cell = typeof table.getCellOrNullObject === 'function'
             ? table.getCellOrNullObject(rec.row, rec.col)
             : table.getCell(rec.row, rec.col);
           if (cell && typeof cell.load === 'function') cell.load('isNullObject');
-          cellOps.push({ rec, cell });
-        } else if (rec.kind === 'paragraph_replace') {
+          pendingCells.push({ rec, cell });
+          continue;
+        }
+
+        await flushPendingCells();
+
+        if (rec.kind === 'paragraph_replace') {
+          const pd = await getParaData();
           let targetPara = null;
-          if (rec.paragraphIndex && rec.paragraphIndex <= paraData.top.length) {
-            const candidate = paraData.top[rec.paragraphIndex - 1];
+          if (rec.paragraphIndex && rec.paragraphIndex <= pd.top.length) {
+            const candidate = pd.top[rec.paragraphIndex - 1];
             if (String(candidate.text || '').trim() === String(rec.newText || '').trim()) {
               targetPara = candidate;
             }
           }
           if (!targetPara) {
-            targetPara = paraData.all.find(p => String(p.text || '').trim() === String(rec.newText || '').trim()) || null;
+            targetPara = pd.all.find(p => String(p.text || '').trim() === String(rec.newText || '').trim()) || null;
           }
           if (targetPara) {
             targetPara.insertText(rec.oldText, 'Replace');
             restored++;
+            await ctx.sync();
           }
-        }
-      }
-
-      if (cellOps.length) {
-        await ctx.sync();
-        for (const { rec, cell } of cellOps) {
-          if (!cell || cell.isNullObject) continue;
-          cell.body.insertText(rec.oldValue, 'Replace');
+        } else if (rec.kind === 'paragraph_delete') {
+          const pd = await getParaData();
+          const idx = Math.max(0, (rec.paragraphIndex || 1) - 1);
+          if (idx < pd.top.length && typeof pd.top[idx].insertParagraph === 'function') {
+            pd.top[idx].insertParagraph(rec.oldText, 'Before');
+            restored++;
+            paraData = null;
+            await ctx.sync();
+          } else if (typeof ctx.document.body.insertParagraph === 'function') {
+            ctx.document.body.insertParagraph(rec.oldText, 'End');
+            restored++;
+            paraData = null;
+            await ctx.sync();
+          }
+        } else if (rec.kind === 'paragraphs_inserted') {
+          const pd = await getParaData();
+          const expected = Array.isArray(rec.texts) ? rec.texts.map(t => String(t || '').trim()) : [];
+          if (!expected.length || pd.top.length < expected.length) continue;
+          const slice = rec.position === 'start'
+            ? pd.top.slice(0, expected.length)
+            : pd.top.slice(pd.top.length - expected.length);
+          const matches = slice.every((p, i) => String(p.text || '').trim() === expected[i]);
+          if (matches) {
+            for (let i = slice.length - 1; i >= 0; i--) slice[i].delete();
+            restored++;
+            paraData = null;
+            await ctx.sync();
+          }
+        } else if (rec.kind === 'paragraphs_inserted_near') {
+          const pd = await getParaData();
+          const expected = Array.isArray(rec.texts) ? rec.texts.map(t => String(t || '').trim()) : [];
+          if (!expected.length) continue;
+          const anchorIdx = pd.top.findIndex(p => String(p.text || '').trim() === String(rec.anchorText || '').trim());
+          if (anchorIdx === -1) continue;
+          const startIdx = rec.position === 'after' ? anchorIdx + 1 : anchorIdx - expected.length;
+          if (startIdx < 0 || startIdx + expected.length > pd.top.length) continue;
+          const slice = pd.top.slice(startIdx, startIdx + expected.length);
+          const matches = slice.every((p, i) => String(p.text || '').trim() === expected[i]);
+          if (matches) {
+            for (let i = slice.length - 1; i >= 0; i--) slice[i].delete();
+            restored++;
+            paraData = null;
+            await ctx.sync();
+          }
+        } else if (rec.kind === 'table_add_rows') {
+          const tables = await getTopTables();
+          const table = tables[rec.tableIndex - 1];
+          if (!table || typeof table.deleteRows !== 'function') continue;
+          const startRow = rec.position === 'start' ? 0 : rec.prevRowCount;
+          if (typeof table.rowCount === 'number' && startRow + rec.count <= table.rowCount) {
+            table.deleteRows(startRow, rec.count);
+            restored++;
+            topTables = null;
+            await ctx.sync();
+          }
+        } else if (rec.kind === 'table_delete_rows') {
+          const tables = await getTopTables();
+          const table = tables[rec.tableIndex - 1];
+          if (!table || typeof table.addRows !== 'function' || !Array.isArray(rec.rows) || !rec.rows.length) continue;
+          table.addRows(rec.position === 'start' ? 'Start' : 'End', rec.rows.length, rec.rows);
           restored++;
+          topTables = null;
+          await ctx.sync();
         }
       }
 
-      await ctx.sync();
+      await flushPendingCells();
     });
 
     return { restored };

@@ -125,7 +125,20 @@
     const presetKey = input.preset || 'business';
     if (!Object.prototype.hasOwnProperty.call(PRESETS, presetKey)) throw new Error('请选择有效的排版预设');
     const preset = PRESETS[presetKey];
+    const defaultHeaderFooterFont = ['微软雅黑', '宋体', '仿宋', '楷体', '黑体'].includes(preset.font) ? preset.font : '宋体';
     const value = {
+      pageSize: 'A4',
+      headerDistanceCm: 1.5,
+      footerDistanceCm: 2.0,
+      headerText: '',
+      headerFont: defaultHeaderFooterFont,
+      headerSize: 9,
+      footerLeft: '',
+      footerMid: '',
+      footerRight: '',
+      footerFont: defaultHeaderFooterFont,
+      footerSize: 9,
+      footerPageNumber: false,
       ...preset,
       detectHeadings: false,
       margins: !!preset.defaultMargins,
@@ -180,9 +193,12 @@
     if (value.pageSize && !['A4', 'A3', 'Letter'].includes(value.pageSize)) throw new Error('纸张规格无效');
     for (const [key, label] of [['headerDistanceCm', '页眉距顶'], ['footerDistanceCm', '页脚距底'], ['headerSize', '页眉字号'], ['footerSize', '页脚字号']]) {
       if (value[key] === null || typeof value[key] === 'undefined') continue;
+      if (typeof value[key] === 'string' && !value[key].trim()) throw new Error('请填写' + label);
+      if (typeof value[key] === 'boolean') throw new Error('请填写' + label);
       value[key] = Number(value[key]);
+      const min = key.endsWith('Size') ? 6 : 0.1;
       const max = key.endsWith('Size') ? 18 : 5;
-      if (!Number.isFinite(value[key]) || value[key] < 0.1 || value[key] > max) throw new Error(label + '超出允许范围');
+      if (!Number.isFinite(value[key]) || value[key] < min || value[key] > max) throw new Error(label + '需在 ' + min + '–' + max + ' 之间');
     }
     if (value.headerAlignment && !alignmentValues.includes(value.headerAlignment)) throw new Error('页眉对齐方式无效');
     for (const key of ['headerText', 'headerLeftImage', 'footerLeft', 'footerMid', 'footerRight']) {
@@ -395,6 +411,7 @@
     for (const side of ['Top', 'Bottom', 'Left', 'Right']) setBorder(cell, side, 'None');
   }
   function insertHeaderTable(header, imageBase64, settings) {
+    if (typeof header.clear === 'function') header.clear();
     const table = header.insertTable(1, 2, 'Start', [['', settings.headerText || '']]);
     table.alignment = 'Centered';
     if (typeof table.autoFitWindow === 'function') table.autoFitWindow();
@@ -455,6 +472,7 @@
     return table;
   }
   function insertFooterTable(footer, settings, supports) {
+    if (typeof footer.clear === 'function') footer.clear();
     const table = footer.insertTable(1, 3, 'Start', [[
       settings.footerLeft || '',
       '',
@@ -463,7 +481,7 @@
     table.alignment = 'Centered';
     if (typeof table.autoFitWindow === 'function') table.autoFitWindow();
     table.headerRowCount = 0;
-    const alignments = ['Left', 'Right', 'Right'];
+    const alignments = ['Left', 'Centered', 'Right'];
     for (let index = 0; index < 3; index++) {
       const cell = table.getCell(0, index);
       cell.body.clear();
@@ -499,8 +517,9 @@
         middle.insertText('-1-', 'Replace');
       }
     }
-    const rightEdge = settings.footerRight || '-';
-    right.insertText(`${rightEdge}${settings.footerMid || ''}${rightEdge}`, 'Replace');
+    const rightEdge = settings.footerRight || '';
+    const rightText = settings.footerMid ? `${rightEdge}${settings.footerMid}${rightEdge}` : '';
+    right.insertText(rightText, 'Replace');
     return table;
   }
   function applyPageSetup(section, settings, suppliesDesktop) {
@@ -693,7 +712,7 @@
           p.font.name = settings.font;
           p.font.size = settings.size;
           p.spaceBefore = settings.before; p.spaceAfter = settings.after;
-          p.lineSpacing = 12 * settings.lineMultiple;
+          p.lineSpacing = settings.size * settings.lineMultiple;
           if (kind !== 'list') {
             p.alignment = settings.alignment;
             p.firstLineIndent = settings.indentChars * settings.size;

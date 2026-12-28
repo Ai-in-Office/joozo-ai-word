@@ -565,3 +565,78 @@ test('renderWithRefs creates clickable pills safely and navigateToRef selects ta
   await docChat.navigateToRef('P2', host);
   assert.deepEqual(host.selectedTargets, ['T1:R1C1', 'T1', 'P2']);
 });
+
+test('applyEdits batches multiple edits into a single Word.run and supports extended undoEdits', async () => {
+  const host = makeStrictRichHost({
+    paragraphs: ['第一段原文', '第二段待删', '第三段末尾'],
+    tables: [[['项', '值'], ['A', '100']]]
+  });
+  let runCount = 0;
+  const origRun = host.Word.run;
+  host.Word.run = async fn => { runCount++; return origRun(fn); };
+  // Give mock paragraphs insertParagraph and body insertParagraph for delete/append undo
+  host.paraList.forEach(p => {
+    p.insertParagraph = (text, loc) => {
+      const idx = host.paraList.indexOf(p);
+      const created = {
+        text,
+        parentTableOrNullObject: { load() {}, isNullObject: true },
+        insertText(next) { created.text = next; return created; },
+        delete() { const i = host.paraList.indexOf(created); if (i !== -1) host.paraList.splice(i, 1); }
+      };
+      host.paraList.splice(loc === 'Before' ? idx : idx + 1, 0, created);
+      return created;
+    };
+  });
+  await host.Word.run(ctx => {
+    ctx.document.body.insertParagraph = (text, loc) => {
+      const created = {
+        text,
+        parentTableOrNullObject: { load() {}, isNullObject: true },
+        insertText(next) { created.text = next; return created; },
+        delete() { const i = host.paraList.indexOf(created); if (i !== -1) host.paraList.splice(i, 1); }
+      };
+      if (loc === 'Start') host.paraList.unshift(created);
+      else host.paraList.push(created);
+      return created;
+    };
+  });
+  runCount = 0;
+
+  const exec = await docChat.applyEdits([
+    { op: 'set_cell', tableIndex: 1, row: 1, col: 1, value: '200' },
+    { op: 'add_table_rows', tableIndex: 1, position: 'end', rows: [['B', '300']] },
+    { op: 'delete', target: '第二段待删' },
+    { op: 'append', content: '新增总结段落' }
+  ], host);
+
+  assert.equal(exec.succeeded, 4);
+  assert.equal(exec.failed, 0);
+  // 1 Word.run for all 4 edits + 1 Word.run for post-edit table snapshot verification
+  assert.equal(runCount, 2);
+  assert.equal(host.tableList[0]._rawValues.length, 3);
+  assert.equal(host.paraList.map(p => p.text).join('|'), '第一段原文|第三段末尾|新增总结段落');
+
+  const undoRes = await docChat.undoEdits(exec.undoRecords, host);
+  assert.equal(undoRes.restored, 4);
+  assert.equal(host.tableList[0]._rawValues.length, 2);
+  assert.equal(host.tableList[0]._rawValues[1][1], '100');
+  assert.equal(host.paraList.map(p => p.text).join('|'), '第一段原文|第二段待删|第三段末尾');
+});
+
+test('applyEdit handles >255-char substring replacement when paragraphIndex is specified', async () => {
+  const longNeedle = '这是一段超过二百五十五字的定向子串目标，用于验证指定段落编号时超长子串替换也能准确命中目标段落。'.repeat(7);
+  assert.ok(longNeedle.length > 255);
+  const host = makeStrictRichHost({
+    paragraphs: [`前缀A：${longNeedle}：后缀`, `前缀B：${longNeedle}：后缀`]
+  });
+  const res = await docChat.applyEdit({
+    op: 'replace',
+    paragraphIndex: 2,
+    target: longNeedle,
+    replacement: '精简片段'
+  }, host);
+  assert.equal(res.undoRecords.length, 1);
+  assert.ok(host.paraList[0].text.includes(longNeedle));
+  assert.equal(host.paraList[1].text, '前缀B：精简片段：后缀');
+});

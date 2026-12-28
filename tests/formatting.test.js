@@ -530,3 +530,51 @@ test('strict Office.js proxy: never reads unloaded .items or unloaded properties
   assert.equal(sections[0].header.cells[0]._borders.Bottom.type, 'Single');
   assert.equal(sections[0].header.cells[1]._borders.Bottom.type, 'Single');
 });
+
+test('all 7 presets resolve valid header/footer defaults for DOM populate-read roundtrip', () => {
+  const domFieldKeys = [
+    'font', 'size', 'lineMultiple', 'indentChars', 'before', 'after', 'alignment',
+    'headingFont', 'tableStyle', 'tableFont', 'tableSize', 'tableHeaderBg',
+    'imageMaxWidthCm', 'imageAlignment',
+    'headerText', 'headerFont', 'headerSize', 'footerLeft', 'footerMid',
+    'footerFont', 'footerSize', 'headerDistanceCm', 'footerDistanceCm'
+  ];
+  for (const presetKey of Object.keys(formatting.PRESETS)) {
+    const resolved = formatting.options({ preset: presetKey });
+    // Simulate DOM input.value = String(resolved[key] ?? '') then read() back into options()
+    const roundtrip = { preset: presetKey, headingSizes: resolved.headingSizes.map(String) };
+    for (const key of domFieldKeys) {
+      assert.notEqual(resolved[key], undefined, `${presetKey}.${key} must not be undefined`);
+      roundtrip[key] = String(resolved[key]);
+    }
+    const revalidated = formatting.options(roundtrip);
+    assert.equal(revalidated.preset, presetKey);
+    assert.equal(revalidated.headerDistanceCm, resolved.headerDistanceCm);
+    assert.equal(revalidated.footerSize, resolved.footerSize);
+  }
+});
+
+test('repeated header/footer formatting clears prior content, centers page numbers, and avoids empty dashes', async () => {
+  const rh = richHost({ paragraphs: [paragraph('正文')], supportMargins: true });
+  let headerClears = 0;
+  let footerClears = 0;
+  const sec0Header = rh.sections[0].getHeader();
+  const sec0Footer = rh.sections[0].getFooter();
+  const origHClear = sec0Header.clear.bind(sec0Header);
+  const origFClear = sec0Footer.clear.bind(sec0Footer);
+  sec0Header.clear = () => { headerClears++; origHClear(); };
+  sec0Footer.clear = () => { footerClears++; origFClear(); };
+
+  await formatting.apply({ preset: 'business', formatHeaderFooter: true, footerPageNumber: true }, rh);
+  await formatting.apply({ preset: 'business', formatHeaderFooter: true, footerPageNumber: true }, rh);
+  assert.equal(headerClears, 2);
+  assert.equal(footerClears, 2);
+  assert.equal(sec0Footer.cells[1].body.paragraphs.items.at(-1).alignment, 'Centered');
+  assert.equal(sec0Footer.cells[2].body.paragraphs.items.at(-1).text, '');
+});
+
+test('report preset body lineSpacing scales with 16pt font size consistently (GB/T 9704 ~29pt)', async () => {
+  const body = paragraph('公文正文内容。');
+  await formatting.apply({ preset: 'report' }, host([body]));
+  assert.ok(Math.abs(body.lineSpacing - 16 * 1.81) < 0.01);
+});

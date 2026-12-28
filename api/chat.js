@@ -1,4 +1,39 @@
 const { fail, resolve, prepare, lifecycle } = require('../lib/upstream');
+
+async function classifyUpstreamError(upstream) {
+  const status = upstream.status;
+  let code = '';
+  let type = '';
+  let msg = '';
+  try {
+    const raw = typeof upstream.text === 'function' ? (await upstream.text()).slice(0, 2000) : '';
+    const parsed = raw ? JSON.parse(raw) : null;
+    const err = parsed && typeof parsed.error === 'object' ? parsed.error : parsed;
+    if (err && typeof err === 'object') {
+      code = String(err.code || '').toLowerCase();
+      type = String(err.type || '').toLowerCase();
+      msg = String(err.message || '').toLowerCase();
+    }
+  } catch (_) {}
+  const combined = `${code} ${type} ${msg}`;
+  if (status === 401 || combined.includes('invalid_api_key') || combined.includes('authentication')) {
+    return `API Key 无效或已过期，请检查设置 (${status})`;
+  }
+  if (status === 402 || combined.includes('insufficient_quota') || combined.includes('insufficient_balance') || combined.includes('quota')) {
+    return `模型账户余额不足或额度已用尽 (${status})`;
+  }
+  if (combined.includes('context_length') || combined.includes('maximum context') || combined.includes('too many tokens') || combined.includes('token limit')) {
+    return `文档或对话超出模型上下文长度限制，请开启新对话或缩小范围 (${status})`;
+  }
+  if (status === 404 || combined.includes('model_not_found') || combined.includes('does not exist')) {
+    return `所选模型不可用或不存在，请在设置中重新获取模型列表 (${status})`;
+  }
+  if (status === 429 || combined.includes('rate_limit')) {
+    return `请求过于频繁或触发服务商限流，请稍后重试 (${status})`;
+  }
+  return `模型服务请求失败 (${status})，请检查密钥、模型及额度`;
+}
+
 module.exports = async (req, res) => {
   let life;
   try {
@@ -24,15 +59,19 @@ module.exports = async (req, res) => {
     const upstream = await fetch(`${target.base}/${target.provider === 'openai' ? 'responses' : 'chat/completions'}`, {
       method: 'POST', headers: target.headers, body: JSON.stringify(payload), signal: life.signal, redirect: 'error'
     });
-    if (!upstream.ok) throw fail(`模型服务请求失败 (${upstream.status})，请检查密钥、模型及额度`, upstream.status);
+    if (!upstream.ok) throw fail(await classifyUpstreamError(upstream), upstream.status);
     if (stream) {
       if (!upstream.body) throw fail('模型服务未返回输出流', 502);
       res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
       const reader = upstream.body.getReader();
       try {
-        while (true) { const { done, value } = await reader.read(); if (done) break; res.write(Buffer.from(value)); }
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done || res.writableEnded) break;
+          res.write(Buffer.from(value));
+        }
       } finally { reader.releaseLock(); }
-      res.end();
+      if (!res.writableEnded) res.end();
     } else {
       const data = await upstream.json();
       if (data.status && data.status !== 'completed') throw fail('生成未完成，请重试', 502);
@@ -45,7 +84,13 @@ module.exports = async (req, res) => {
     }
   } catch (e) {
     const message = e.name === 'AbortError' ? '请求已停止或超时' : e.message;
-    if (res.headersSent) { res.write(`data: ${JSON.stringify({ error: message })}\n\n`); res.end(); }
-    else res.status(e.status || 502).json({ error: message });
+    if (res.headersSent) {
+      if (!res.writableEnded) {
+        res.write(`data: ${JSON.stringify({ error: message })}\n\n`);
+        res.end();
+      }
+    } else {
+      res.status(e.status || 502).json({ error: message });
+    }
   } finally { life?.cleanup(); }
 };

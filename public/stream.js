@@ -10,12 +10,29 @@
       if (raw === '[DONE]') { completed = true; return; }
       let data;
       try { data = JSON.parse(raw); } catch { throw new Error('输出流格式无效'); }
-      if (data.error || ['response.failed', 'response.incomplete', 'error'].includes(data.type)) throw new Error('生成失败或未完成，请重试');
+      if (data.error) {
+        const msg = typeof data.error === 'string'
+          ? data.error
+          : (typeof data.error.message === 'string' ? data.error.message : '');
+        throw new Error(msg || '生成失败或未完成，请重试');
+      }
+      if (['response.failed', 'response.incomplete', 'error'].includes(data.type)) {
+        const msg = data.response?.error?.message || data.message || '';
+        throw new Error(msg || '生成失败或未完成，请重试');
+      }
       if (data.type === 'response.completed') completed = true;
       const choice = data.choices?.[0];
-      if (choice?.finish_reason && choice.finish_reason !== 'stop') throw new Error('生成被截断或未正常结束');
-      const delta = provider === 'openai' ? (data.type === 'response.output_text.delta' ? data.delta : '') : choice?.delta?.content;
-      if (delta) { full += delta; onChunk(full, delta); }
+      if (choice?.finish_reason === 'stop') {
+        completed = true;
+      } else if (choice?.finish_reason && choice.finish_reason !== 'stop') {
+        throw new Error('生成被截断或未正常结束');
+      }
+      const delta = provider === 'openai'
+        ? (data.type === 'response.output_text.delta' ? data.delta : '')
+        : choice?.delta?.content;
+      const reasoning = provider === 'openai' ? '' : (choice?.delta?.reasoning_content || '');
+      if (delta) { full += delta; onChunk(full, delta, reasoning); }
+      else if (reasoning && !full) { onChunk('', '', reasoning); }
     }
     try {
       while (true) {

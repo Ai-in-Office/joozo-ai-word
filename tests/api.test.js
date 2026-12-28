@@ -53,3 +53,23 @@ test('Gemini and DeepSeek route through OpenAI-compatible chat/completions', asy
     assert.equal(calls[1].body.model, 'deepseek-chat');
   } finally { global.fetch = old; }
 });
+
+test('upstream errors map to actionable sanitized Chinese diagnostics without leaking raw body', async () => {
+  const old = global.fetch;
+  const cases = [
+    [401, { error: { code: 'invalid_api_key', message: 'secret sk-12345 rejected' } }, /API Key 无效/],
+    [404, { error: { code: 'model_not_found', message: 'no such model' } }, /模型不可用/],
+    [429, { error: { type: 'rate_limit_exceeded', message: 'too many requests' } }, /限流/],
+    [400, { error: { code: 'context_length_exceeded', message: 'maximum context length' } }, /上下文长度/]
+  ];
+  try {
+    for (const [status, errObj, pattern] of cases) {
+      global.fetch = async () => ({ ok: false, status, text: async () => JSON.stringify(errObj) });
+      const res = response();
+      await chat({ method: 'POST', headers: {}, body: { provider: 'deepseek', apiKey: 'ds-test', stream: false, messages: [{ role: 'user', content: 'hi' }] } }, res);
+      assert.equal(res.statusCode, status);
+      assert.match(res.body.error, pattern);
+      assert.ok(!res.body.error.includes('sk-12345'), '不得泄露上游原文中的敏感信息');
+    }
+  } finally { global.fetch = old; }
+});

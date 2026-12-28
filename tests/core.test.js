@@ -158,4 +158,57 @@ test('taskpane no longer uses blocking alert and reports writeback fallback', ()
   assert.ok(source.includes('手动写回'), '写回失败应提示可手动写回');
   assert.ok(source.includes('已有 AI 修改任务在进行'), '互斥时应给出提示');
   assert.ok(source.includes('正在排版文档'), '排版互斥时应给出提示');
+  const callKimiSource = source.slice(source.indexOf('  async function callKimi'), source.indexOf('  function initSelectionActions'));
+  assert.equal(callKimiSource.includes('...config'), false, 'callKimi 不应整包展开 config 发送多余字段');
+  assert.ok(source.includes("if (e.key === 'Enter' && !e.shiftKey && !e.isComposing)"), '输入框 Enter 监听应检查中文输入法 isComposing');
+  assert.ok(source.includes('humanizeRulesPromise = null'), '去 AI 味规则包加载失败后应清除失败缓存以支持重试');
+  assert.ok(source.includes('OPTIONAL_EMPTY_FIELDS'), '排版偏好恢复不应把合法空值（如学术论文无底色）当异常重置');
+});
+
+test('markdown renders English tables, EOF tables, code blocks, math, and snake_case cleanly', () => {
+  const mdTable = '| Name | Status |\n| --- | :---: |\n| API | OK |';
+  const renderedTable = context.WordMarkdown.render(mdTable);
+  assert.ok(renderedTable.includes('<th>Name</th>'), '纯英文表头不应被分隔线正则吞掉');
+  assert.ok(renderedTable.includes('<td>API</td>'), '文末无尾换行的表格末行应正确渲染');
+  assert.ok(!renderedTable.includes('---'));
+
+  const plainTable = context.WordMarkdown.toPlainText(mdTable);
+  assert.ok(plainTable.includes('Name\tStatus'));
+  assert.ok(plainTable.includes('API\tOK'));
+
+  const codeMd = '```python\n# not a heading\n- not a list\nx = a * b * c\n```';
+  const renderedCode = context.WordMarkdown.render(codeMd);
+  assert.ok(!renderedCode.includes('<h1>'), '代码块内 # 不应被转成标题');
+  assert.ok(!renderedCode.includes('<li>'), '代码块内 - 不应被转成列表');
+  assert.ok(!renderedCode.includes('<em>'), '代码块内 * 不应被转成斜体');
+
+  const mathMd = '总价 = 10 * 20 * 3，强调*重点*';
+  const renderedMath = context.WordMarkdown.render(mathMd);
+  assert.ok(renderedMath.includes('10 * 20 * 3'), '乘法算式不应被误识别为斜体');
+  assert.ok(renderedMath.includes('<em>重点</em>'));
+
+  const snakeMd = '调用 set_cell 和 foo_bar_baz，保留 _斜体_';
+  const plainSnake = context.WordMarkdown.toPlainText(snakeMd);
+  assert.ok(plainSnake.includes('set_cell'), 'toPlainText 不应破坏下划线标识符');
+  assert.ok(plainSnake.includes('foo_bar_baz'));
+  assert.ok(plainSnake.includes('斜体'));
+});
+
+test('SSE stream surfaces server error message, accepts finish_reason stop without [DONE], and handles reasoning chunks', async () => {
+  await assert.rejects(
+    context.WordStream.read(body('data: {"error":"请求已停止或超时"}\n\n'), 'kimi', () => {}),
+    /请求已停止或超时/
+  );
+  assert.equal(
+    await context.WordStream.read(body('data: {"choices":[{"delta":{"content":"完成"},"finish_reason":"stop"}]}\n\n'), 'gemini', () => {}),
+    '完成'
+  );
+  const reasoningSeen = [];
+  const out = await context.WordStream.read(
+    body('data: {"choices":[{"delta":{"reasoning_content":"思考中"}}]}\n\ndata: {"choices":[{"delta":{"content":"答案"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'),
+    'deepseek',
+    (_full, _delta, reasoning) => { if (reasoning) reasoningSeen.push(reasoning); }
+  );
+  assert.equal(out, '答案');
+  assert.deepEqual(reasoningSeen, ['思考中']);
 });
