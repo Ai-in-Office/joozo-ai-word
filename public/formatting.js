@@ -256,8 +256,10 @@
   function classify(paragraph, settings) {
     if (!paragraph.text.trim()) return { skip: 'empty' };
     if (!paragraph.parentTableOrNullObject.isNullObject) return { skip: 'table' };
-    const customHeading = /(?:^|[\s_])([1-4])\s*级标题(?:[\s_].*)?$/i.exec(paragraph.style || '');
-    if (customHeading) return { kind: 'heading', level: Number(customHeading[1]) };
+    // The source tender documents define 1–6 级标题 styles, where 4/5/6 share the
+    // same 12pt bold left-aligned spec. Cap them at the deepest supported level.
+    const customHeading = /(?:^|[\s_])([1-6])\s*级标题(?:[\s_].*)?$/i.exec(paragraph.style || '');
+    if (customHeading) return { kind: 'heading', level: Math.min(Number(customHeading[1]), 4) };
     const style = paragraph.styleBuiltIn || '';
     const heading = /^Heading([1-9])$/i.exec(style);
     if (heading) return { kind: 'heading', level: Number(heading[1]) };
